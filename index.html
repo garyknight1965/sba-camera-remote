@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b1d4a">
+<title>SBA Camera Remote</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a glove-friendly cockpit control — few words, huge targets
+   IDEA: the bike's switchgear: one big red button, status lamps beside it
+   PICTURE: the round record button with its ring timer is the whole first screen
+   COLOUR and TYPE: SBA royal navy ground, saltire white, gold accent, record red; Oswald + Inter
+   LAYOUT: one column: title, record button, timer, camera cards, help */
+:root{color-scheme:dark;--bg:#0b1d4a;--bg2:#12286a;--card:#0f2459;--ink:#f4f6fb;--mute:#a9b6d8;--gold:#f2c14e;--red:#e5383b;--ok:#4cd28a;--line:#2a4288}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 70% at 50% 0%,var(--bg2),var(--bg) 70%) fixed;color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+h1{font:700 26px/1.05 Oswald,Impact,sans-serif;margin:0;letter-spacing:.01em}
+h1 span{color:var(--gold)}
+.pill{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:99px;padding:4px 10px;white-space:nowrap}
+.stage{display:grid;place-items:center;padding:28px 0 12px}
+#rec{width:min(62vw,240px);aspect-ratio:1;border-radius:50%;border:8px solid var(--ink);background:var(--red);color:#fff;font:700 28px/1 Oswald,Impact,sans-serif;cursor:pointer;box-shadow:0 0 0 10px rgba(255,255,255,.06),0 18px 40px rgba(0,0,0,.45);transition:transform .15s,border-radius .25s}
+#rec:active{transform:scale(.96)}
+#rec.on{border-color:var(--red);background:#2b0b10;animation:pulse 1.6s infinite}
+#rec:disabled{background:#3a4a78;border-color:#5b6b98;color:#c7d0e8;box-shadow:none;cursor:default}
+@keyframes pulse{50%{box-shadow:0 0 0 18px rgba(229,56,59,.18),0 18px 40px rgba(0,0,0,.45)}}
+@media(prefers-reduced-motion:reduce){#rec.on{animation:none}}
+#timer{font:500 44px/1 Oswald,monospace;margin-top:18px;font-variant-numeric:tabular-nums}
+#sub{color:var(--mute);font-size:15px;margin-top:6px;text-align:center}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+button.b{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 16px Inter,sans-serif;cursor:pointer}
+button.b.gold{background:var(--gold);color:#1b1503;border-color:var(--gold)}
+button.b:focus-visible,#rec:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+button.b:disabled{opacity:.45}
+#add{width:100%;margin-top:22px}
+.cam{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px}
+.top{display:flex;align-items:center;gap:10px}
+.dot{width:12px;height:12px;border-radius:50%;background:#64719a;flex:none}
+.dot.c{background:var(--ok)}.dot.r{background:var(--red);box-shadow:0 0 10px var(--red)}
+.name{font:600 18px Oswald,sans-serif;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.state{font-size:14px;color:var(--mute);white-space:nowrap}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.stat{background:rgba(255,255,255,.05);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font:500 20px Oswald,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat small{color:var(--mute);font-size:13px}
+.warn{color:var(--gold);font-size:14px;margin:0 0 10px}
+.cam .row button{flex:1 1 30%}
+.awake{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:10px;font-size:15px;color:var(--mute);cursor:pointer}
+.awake input{width:22px;height:22px;accent-color:var(--gold)}
+.clock{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:22px}
+.clock[hidden]{display:none}
+.clock h2{font:600 20px Oswald,sans-serif;margin:0 0 10px}
+.clock label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.clock select{width:100%;min-height:48px;font:16px Inter,sans-serif;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;margin-bottom:12px}
+.clock .row button{flex:1 1 45%}
+#clk{margin-top:12px}
+#clk div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+#clk span:last-child{color:var(--mute);text-align:right}
+#msg{min-height:22px;margin-top:16px;font-size:14px;color:var(--mute);text-align:center}
+#msg.bad{color:#ff9a9c}
+.notice{background:#3a1420;border:1px solid #7a2a3a;border-radius:14px;padding:14px 16px;margin-top:18px;font-size:15px}
+.notice[hidden]{display:none}
+details{margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+details li{margin:6px 0;color:#d6ddf0}
+a{color:var(--gold)}
+.foot{font-size:13px;color:var(--mute);margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>SBA <span>Camera</span> Remote</h1>
+    <span class="pill" id="count">No cameras</span>
+  </header>
+
+  <div class="notice" id="unsup" hidden></div>
+
+  <section class="stage" aria-label="Record">
+    <button id="rec" disabled aria-live="polite">REC</button>
+    <div id="timer">00:00</div>
+    <div id="sub">Add a camera to start</div>
+  </section>
+
+  <div id="cams"></div>
+  <button class="b gold" id="add">+ Add camera</button>
+  <p class="foot" id="saved">Cameras you add are remembered and reconnect by themselves next time you open this page.</p>
+  <label class="awake"><input type="checkbox" id="awake" checked> Keep screen on while cameras are connected</label>
+  <div id="msg" role="status"></div>
+
+  <section class="clock" id="clock" hidden>
+    <h2>Clocks</h2>
+    <label for="ref">Reference camera</label>
+    <select id="ref"></select>
+    <div class="row">
+      <button class="b gold" id="syncRef">Sync others to reference</button>
+      <button class="b" id="syncPhone">Set all to phone time</button>
+      <button class="b" id="readClk">Check clocks</button>
+    </div>
+    <div id="clk"></div>
+  </section>
+
+  <details>
+    <summary>First-time setup</summary>
+    <ol>
+      <li>Use <b>Chrome on Android</b> (or Chrome/Edge on a laptop). iPhone Safari can't do Bluetooth from a web page; the free <b>Bluefy</b> browser app can.</li>
+      <li>Turn the GoPro on. The first time only, put it in pairing mode: swipe down → <b>Preferences → Connections → Connect Device → GoPro Quik App</b>.</li>
+      <li>Tap <b>+ Add camera</b>, pick the GoPro, and accept the pairing request from Android.</li>
+      <li>Add a second camera the same way. The big button then starts and stops them all together.</li>
+    </ol>
+    <p>Close the GoPro Quik and Insta360 apps first: a camera takes one Bluetooth controller at a time.</p>
+    <p><b>Insta360 X3:</b> switch on the camera's Bluetooth, tap + Add camera and pick the "X3 …" entry. Start/stop only, and experimental: Insta360 hasn't published its Bluetooth commands, so this uses ones worked out by hobbyists.</p>
+  </details>
+  <p class="foot">Uses GoPro's Open GoPro Bluetooth API. Officially supports HERO9–HERO13 Black. The small HERO (4K) isn't on GoPro's list: record should work, but battery/SD readouts or HiLight may not. The HERO8 isn't supported. Insta360 X3: experimental start/stop. · Build 10</p>
+</main>
+
+<script>
+{
+const SVC = 0xFEA6;
+const INSTA = '0000be80-0000-1000-8000-00805f9b34fb', INSTA_W = '0000be81-0000-1000-8000-00805f9b34fb', INSTA_N = '0000be82-0000-1000-8000-00805f9b34fb';
+const U = n => `b5f900${n}-aa8d-11e3-9046-0002a5d5c51b`;
+const CH = {cmd:U('72'), cmdR:U('73'), set:U('74'), setR:U('75'), q:U('76'), qR:U('77')};
+const ST = {hot:6, busy:8, enc:10, dur:13, vleft:35, space:54, batt:70};
+const cams = new Map();
+let nextId = 1, tick = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function say(m, bad){ const el=$('#msg'); el.textContent=m; el.className=bad?'bad':''; }
+
+function unsupported(html){ const n=$('#unsup'); n.innerHTML=html; n.hidden=false; }
+
+// Open GoPro BLE packets: header byte gives length; continuation packets start with 0x80|n
+function assembler(){
+  let buf=[], need=0;
+  return b => {
+    const h=b[0];
+    if (h & 0x80) { if(!need) return null; buf.push(...b.slice(1)); }
+    else {
+      const t=(h>>5)&3; let s;
+      if (t===0){ need=h&0x1f; s=1; }
+      else if (t===1){ need=((h&0x1f)<<8)|b[1]; s=2; }
+      else { need=(b[1]<<8)|b[2]; s=3; }
+      buf=b.slice(s);
+    }
+    if (need && buf.length>=need){ const out=buf.slice(0,need); buf=[]; need=0; return out; }
+    return null;
+  };
+}
+
+function rawWrite(cam, c, data){
+  const send = () => (c.properties.write && c.writeValueWithResponse) ? c.writeValueWithResponse(data)
+    : (c.properties.writeWithoutResponse && c.writeValueWithoutResponse) ? c.writeValueWithoutResponse(data) : c.writeValue(data);
+  cam.queue = cam.queue.then(send);
+  return cam.queue.catch(e => { cam.queue = Promise.resolve(); throw e; });
+}
+const write = (cam, key, payload) => rawWrite(cam, cam.ch[key], new Uint8Array([payload.length, ...payload]));
+
+// Insta360 X3 (unofficial, community reverse-engineered): 16-byte frame, byte 7 = message code (4 start video, 5 stop video)
+const instaCmd = (cam, code) => rawWrite(cam, cam.ch.w, new Uint8Array([0x10,0,0,0,0x04,0,0,code,0,0x02,0x01,0,0,0x80,0,0]));
+
+function onPacket(cam, key, p){
+  if (key==='qR' && [0x13,0x53,0x93].includes(p[0])) {
+    const wasRec = cam.st[ST.enc]===1;
+    for (let i=2; i+1<p.length; ){
+      const id=p[i], l=p[i+1]; let v=0;
+      for (let j=0;j<l;j++) v=v*256+p[i+2+j];
+      cam.st[id]=v; i+=2+l;
+    }
+    const rec = cam.st[ST.enc]===1;
+    if (rec && !wasRec) cam.t0 = Date.now() - (cam.st[ST.dur]||0)*1000;
+    if (!rec) cam.t0 = null;
+    render();
+  } else if (key==='cmdR' && cam.wait && p[0]===cam.wait.id) {
+    cam.wait.res(p);
+  } else if (key==='cmdR' && p[1]!==0) {
+    const what = {1:'Record',0x18:'HiLight',5:'Sleep'}[p[0]] || 'Command';
+    say(`${cam.name}: ${what} refused (camera busy or in a menu?)`, true);
+  }
+}
+
+async function addCamera(){
+  if (!navigator.bluetooth) return noBluetooth();
+  let dev;
+  try {
+    dev = await navigator.bluetooth.requestDevice({
+      filters:[{services:[SVC]},{namePrefix:'GoPro'},{namePrefix:'X3'},{namePrefix:'Insta360'},{services:[INSTA]}],
+      optionalServices:[SVC, INSTA]});
+  } catch(e) {
+    if (e.name==='NotFoundError') return say('No camera picked.');
+    if (e.name==='SecurityError') return framed();
+    return say(e.message, true);
+  }
+  const cam = addDevice(dev);
+  cam.manual = false; cam.quiet = false;
+  if (!cam.conn) await connect(cam);
+}
+
+function addDevice(dev){
+  for (const c of cams.values()) if (c.dev.id===dev.id) return c;
+  const cam = {id:nextId++, dev, name:dev.name||'Camera', st:{}, conn:false, state:'', tries:0, queue:Promise.resolve()};
+  cams.set(cam.id, cam);
+  dev.addEventListener('gattserverdisconnected', () => lost(cam));
+  return cam;
+}
+
+// On open: bring back every camera this browser already has permission for, and connect each one when it shows up
+async function restore(){
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) {
+    $('#saved').textContent = 'This browser can’t remember cameras between visits, so add them again each time. In Chrome you can switch it on at chrome://flags/#enable-web-bluetooth-new-permissions-backend.';
+    return;
+  }
+  let devs = [];
+  try { devs = await navigator.bluetooth.getDevices(); } catch { return; }
+  if (!devs.length) return;
+  for (const d of devs) { const cam = addDevice(d); cam.quiet = true; autoConnect(cam); }
+  say(`Found ${devs.length} saved camera${devs.length>1?'s':''}, connecting when they’re on…`);
+  render();
+}
+async function autoConnect(cam){
+  if (cam.dev.watchAdvertisements && !cam.watching) {
+    try {
+      cam.watching = true;
+      cam.dev.addEventListener('advertisementreceived', () => {
+        if (!cam.conn && !cam.busy && !cam.manual && Date.now() - (cam.lastTry||0) > 5000) { cam.lastTry = Date.now(); connect(cam); }
+      });
+      await cam.dev.watchAdvertisements();
+      cam.state = 'Waiting for camera…'; render();
+      return;
+    } catch { cam.watching = false; }
+  }
+  cam.lastTry = Date.now();
+  connect(cam);
+}
+
+async function connect(cam){
+  if (cam.busy) return;            // never start a second connect on top of one still running
+  cam.busy = true; cam.state='Connecting…'; render();
+  let step='connecting';
+  try {
+    if (cam.dev.gatt.connected) cam.dev.gatt.disconnect();
+    const srv = await Promise.race([cam.dev.gatt.connect(),
+      new Promise((_,rej) => setTimeout(() => rej(new Error('the camera did not answer within 15 seconds')), 15000))]);
+    step='finding the control service';
+    let svc;
+    try { svc = await srv.getPrimaryService(SVC); cam.kind='gopro'; }
+    catch { svc = await srv.getPrimaryService(INSTA); cam.kind='insta'; }
+    step='opening the control channels (needs pairing)';
+    cam.ch = {}; cam.queue = Promise.resolve();
+    if (cam.kind==='insta') {
+      cam.ch.w = await svc.getCharacteristic(INSTA_W);
+      try { cam.ch.n = await svc.getCharacteristic(INSTA_N); await cam.ch.n.startNotifications(); } catch {}
+      cam.conn = true; cam.ok = true; cam.quiet = false; cam.state=''; cam.tries=0; cam.manual=false;
+      say(`${cam.name} connected (experimental).`);
+      return;
+    }
+    for (const k in CH) cam.ch[k] = await svc.getCharacteristic(CH[k]);
+    for (const [c, h] of cam.handlers || []) c.removeEventListener('characteristicvaluechanged', h);   // no duplicate listeners after reconnects
+    cam.handlers = [];
+    for (const k of ['cmdR','setR','qR']) {
+      const asm = assembler();
+      const h = e => {
+        const v=e.target.value, p=asm(Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)));
+        if (p) { cam.heard = Date.now(); if (k==='setR') cam.kaSeen = true; onPacket(cam, k, p); }
+      };
+      cam.ch[k].addEventListener('characteristicvaluechanged', h); cam.handlers.push([cam.ch[k], h]);
+      await cam.ch[k].startNotifications();
+    }
+    cam.queue = Promise.resolve();
+    cam.conn = true; cam.state=''; cam.tries=0; cam.manual=false;
+    step='asking for camera status';
+    await write(cam, 'q', [0x53, ...Object.values(ST)]);   // register for live status
+    // keep-alive every 3 s; it also acts as a watchdog: two failed writes, or no reply for 12 s, means the page's link is dead
+    clearInterval(cam.ka); cam.heard = Date.now(); cam.kaFail = 0;
+    cam.ka = setInterval(() => {
+      if (!cam.conn) return;
+      write(cam,'set',[0x5B,0x01,0x42]).then(() => { cam.kaFail = 0; }).catch(() => { cam.kaFail++; });
+      // the silence check only applies to cameras that answer keep-alives (the HERO 4K may not)
+      if (cam.kaFail >= 2 || (cam.kaSeen && Date.now() - cam.heard > 12000)) dead(cam);
+    }, 3000);
+    cam.ok = true; cam.quiet = false;
+    say(`${cam.name} connected.`);
+  } catch(e) {
+    cam.conn=false; clearInterval(cam.ka);
+    cam.state = cam.quiet && cam.watching ? 'Waiting for camera…' : 'Not connected';
+    try { cam.dev.gatt.disconnect(); } catch {}
+    if (!cam.quiet) say(`${cam.name} failed while ${step}: ${e.message}`, true);   // saved cameras that are simply off stay quiet
+    if (cam.ok && !cam.manual) retryLater(cam);
+  } finally {
+    cam.busy = false; render();
+  }
+}
+
+function lost(cam){
+  clearInterval(cam.ka); cam.conn=false;
+  if (cam.kind!=='insta') cam.t0=null;   // an X3 keeps recording when Bluetooth drops; GoPros re-report on reconnect
+  if (cam.busy || !cam.ok || cam.manual || !cams.has(cam.id)) return render();
+  retryLater(cam); render();
+}
+
+// The page's link died but the camera may still think it's connected: drop it cleanly so a fresh connect can start
+function dead(cam){
+  if (!cam.conn) return;
+  clearInterval(cam.ka); cam.conn = false;
+  say(`${cam.name}: link went quiet, reconnecting…`, true);
+  try { cam.dev.gatt.disconnect(); } catch {}
+  retryLater(cam); render();
+}
+
+// Keep retrying while the page is on screen (2 s, 4 s … up to every 10 s); when hidden, wait until it's visible again
+function retryLater(cam){
+  clearTimeout(cam.retry);
+  if (document.hidden) { cam.state='Paused, reconnects when you return'; return; }
+  cam.tries++;
+  cam.state = `Reconnecting (try ${cam.tries})…`;
+  cam.retry = setTimeout(() => { if (!cam.conn && !cam.manual && cams.has(cam.id)) connect(cam); }, Math.min(2000*cam.tries, 10000));
+}
+
+// Keep the screen on while a camera is connected: Chrome on Android drops Bluetooth when the screen locks
+let wake = null;
+async function updateWake(){
+  const want = $('#awake').checked && [...cams.values()].some(c => c.conn) && !document.hidden;
+  try {
+    if (want && !wake && navigator.wakeLock) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (!want && wake) { await wake.release(); wake = null; }
+  } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) for (const c of cams.values())
+    if (!c.conn && !c.busy && c.ok && !c.manual) { c.tries = 0; connect(c); }
+  updateWake();
+});
+
+function shutter(cam, on){
+  if (cam.kind==='insta') return instaCmd(cam, on?4:5)
+    .then(() => { cam.st[ST.enc]=on?1:0; cam.t0=on?Date.now():null; render(); })
+    .catch(e => say(`${cam.name}: ${e.message}`, true));
+  return write(cam,'cmd',[0x01,0x01,on?1:0]).catch(e=>say(`${cam.name}: ${e.message}`,true));
+}
+
+async function recordAll(){
+  const live=[...cams.values()].filter(c=>c.conn);
+  const anyRec = live.some(c=>c.st[ST.enc]===1);
+  await Promise.all(live.map(c=>shutter(c,!anyRec)));
+  if (navigator.vibrate) navigator.vibrate(anyRec?[60,60,60]:120);
+}
+
+function mmss(sec){ sec=Math.max(0,Math.floor(sec)); const h=Math.floor(sec/3600), m=Math.floor(sec/60)%60, s=sec%60;
+  return (h?h+':'+String(m).padStart(2,'0'):String(m).padStart(2,'0'))+':'+String(s).padStart(2,'0'); }
+const gb = kb => kb==null ? '–' : (kb/1048576).toFixed(kb>10485760?0:1)+' GB';
+const left = s => s==null ? '–' : (s>=3600 ? Math.floor(s/3600)+'h '+Math.floor(s/60)%60+'m' : Math.floor(s/60)+' min');
+
+function render(){
+  const list=[...cams.values()], live=list.filter(c=>c.conn), rec=live.filter(c=>c.st[ST.enc]===1);
+  $('#count').textContent = list.length ? `${live.length} of ${list.length} connected` : 'No cameras';
+  const b=$('#rec'); b.disabled=!live.length; b.classList.toggle('on', rec.length>0);
+  b.textContent = rec.length ? 'STOP' : 'REC';
+  $('#sub').textContent = !list.length ? 'Add a camera to start' : !live.length ? 'No camera connected'
+    : rec.length ? `Recording on ${rec.length} of ${live.length}` : `Ready · ${live.length} camera${live.length>1?'s':''}`;
+  $('#cams').innerHTML = list.map(c => {
+    const r=c.st[ST.enc]===1, s=c.st;
+    const status = c.state || (!c.conn ? 'Not connected' : r ? 'Recording '+mmss((Date.now()-(c.t0||Date.now()))/1000) : s[ST.busy] ? 'Busy' : 'Ready');
+    return `<div class="cam">
+      <div class="top"><span class="dot ${r?'r':c.conn?'c':''}"></span><span class="name">${esc(c.name)}</span><span class="state" data-t="${c.id}">${esc(status)}</span></div>
+      ${c.conn && c.kind==='insta' ? `<p class="warn">Experimental: the X3 doesn't report its status here, so this shows what the app last sent. Check the camera's screen on your first test.</p>` : ''}
+      ${c.conn && c.kind!=='insta' ? `<div class="stats">
+        <div class="stat"><b>${s[ST.batt]!=null?s[ST.batt]+'%':'–'}</b><small>Battery</small></div>
+        <div class="stat"><b>${gb(s[ST.space])}</b><small>SD free</small></div>
+        <div class="stat"><b>${left(s[ST.vleft])}</b><small>Video left</small></div></div>
+        ${s[ST.hot]?'<p class="warn">Camera is running hot.</p>':''}` : ''}
+      <div class="row">
+        ${c.conn ? `<button class="b" data-a="one" data-id="${c.id}">${r?'Stop':'Record'}</button>
+        ${c.kind!=='insta' ? `<button class="b" data-a="hl" data-id="${c.id}" ${r?'':'disabled'}>HiLight</button>` : ''}
+        <button class="b" data-a="off" data-id="${c.id}">Disconnect</button>`
+        : `<button class="b" data-a="re" data-id="${c.id}">Reconnect</button>
+        <button class="b" data-a="rm" data-id="${c.id}">Forget</button>`}
+      </div></div>`;
+  }).join('');
+  if (rec.length && !tick) tick=setInterval(timer,500);
+  if (!rec.length && tick) { clearInterval(tick); tick=null; }
+  timer(); renderClock(); updateWake();
+}
+
+function timer(){
+  const t0s=[...cams.values()].filter(c=>c.conn&&c.t0).map(c=>c.t0);
+  $('#timer').textContent = t0s.length ? mmss((Date.now()-Math.min(...t0s))/1000) : '00:00';
+  for (const c of cams.values()) if (c.t0) { const el=document.querySelector(`[data-t="${c.id}"]`); if(el) el.textContent='Recording '+mmss((Date.now()-c.t0)/1000); }
+}
+
+// ---- Clocks (Open GoPro 0x0E Get Date Time, 0x0D Set Date Time). Times are camera wall-clock, handled as naive UTC ms.
+const sleep = ms => new Promise(r => setTimeout(r, Math.max(0, ms)));
+function cmd(cam, payload){
+  return new Promise((res, rej) => {
+    const t = setTimeout(() => { cam.wait=null; rej(new Error('no answer')); }, 3000);
+    cam.wait = {id:payload[0], res: p => { clearTimeout(t); cam.wait=null; res(p); }};
+    write(cam, 'cmd', payload).catch(e => { clearTimeout(t); cam.wait=null; rej(e); });
+  });
+}
+// 0x0E Get Date Time, falling back to 0x10 Get Local Date Time; remembers which one the camera answers
+async function readClock(cam){
+  const ids = cam.readCmd ? [cam.readCmd] : [0x0E, 0x10];
+  let lastErr;
+  for (const id of ids) {
+    try { const r = await readClockWith(cam, id); cam.readCmd = id; return r; }
+    catch(e) { lastErr = e; }
+  }
+  throw lastErr;
+}
+async function readClockWith(cam, id){
+  const sent = Date.now(), p = await cmd(cam, [id]), got = Date.now();
+  if (p[1] !== 0) throw new Error(`refused (0x${id.toString(16)}, code ${p[1]})`);
+  const yr = i => (p[i]<<8)|p[i+1], ok = y => y>=2000 && y<=2100;
+  const o = ok(yr(3)) ? 3 : ok(yr(2)) ? 2 : -1;   // with or without the response_length byte
+  if (o < 0) throw new Error('unreadable clock reply');
+  const ms = Date.UTC((p[o]<<8)|p[o+1], p[o+2]-1, p[o+3], p[o+4], p[o+5], p[o+6]);
+  return {ms, at:(sent+got)/2, lat:(got-sent)/2};
+}
+// 0x0D Set Date Time, or 0x0F Set Local Date Time (adds UTC offset + DST) for cameras that refuse 0x0D
+async function setClock(cam, ms){
+  const d = new Date(ms), y = d.getUTCFullYear();
+  const t = [y>>8, y&255, d.getUTCMonth()+1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()];
+  let p;
+  if (cam.clockCmd === 0x0F) {
+    const now = new Date(), off = -now.getTimezoneOffset(), y0 = now.getFullYear();
+    const dst = now.getTimezoneOffset() < Math.max(new Date(y0,0,1).getTimezoneOffset(), new Date(y0,6,1).getTimezoneOffset()) ? 1 : 0;
+    p = await cmd(cam, [0x0F, 0x0A, ...t, (off>>8)&255, off&255, dst]);
+  } else p = await cmd(cam, [0x0D, 0x07, ...t]);
+  if (p[1] !== 0) throw new Error(`camera refused the time (command 0x${(cam.clockCmd||0x0D).toString(16)}, code ${p[1]})`);
+}
+const phoneNow = () => Date.now() - new Date().getTimezoneOffset()*60000;   // phone local wall-clock as naive ms
+const hms = ms => new Date(ms).toISOString().slice(11,19);
+const goPros = () => [...cams.values()].filter(c => c.conn && c.kind==='gopro');
+
+// Find the instant the reference camera's seconds tick over, so we know its clock to ~0.1 s, not just to the second
+async function findTick(ref){
+  let prev = await readClock(ref); const stop = Date.now()+2500;
+  while (Date.now() < stop){
+    const cur = await readClock(ref);
+    if (cur.ms !== prev.ms) return {tick:(prev.at+cur.at)/2, ms:cur.ms};
+    prev = cur;
+  }
+  throw new Error(`${ref.name}'s clock didn't tick, try again`);
+}
+// Write to each target exactly on a second boundary of the source clock, allowing for Bluetooth delay
+async function setOnBoundary(cam, tick, baseMs){
+  if (cam.lat == null) { cam.lat = 60; try { cam.lat = (await readClock(cam)).lat; } catch {} }
+  const k = Math.ceil((Date.now() + cam.lat + 200 - tick)/1000);
+  await sleep(tick + k*1000 - cam.lat - Date.now());
+  try { await setClock(cam, baseMs + k*1000); }
+  catch(e) {
+    if (cam.clockCmd === 0x0F) throw e;
+    const first = e.message;
+    cam.clockCmd = 0x0F;                     // try the other time command, freshly timed
+    try { await setOnBoundary(cam, tick, baseMs); }
+    catch(e2) { cam.clockCmd = null; throw new Error(`${first}; fallback: ${e2.message}`); }
+  }
+}
+function busyClock(on){ for (const id of ['syncRef','syncPhone','readClk']) $('#'+id).disabled = on; }
+
+async function syncToRef(){
+  const ref = cams.get(+$('#ref').value), targets = goPros().filter(c => c!==ref);
+  if (!ref || !ref.conn) return say('Pick a connected reference camera.', true);
+  if (!targets.length) return say('Connect another GoPro to sync it to the reference.', true);
+  if (goPros().some(c => c.st[ST.enc]===1)) return say('Stop recording before changing clocks.', true);
+  busyClock(true); say(`Reading ${ref.name}'s clock…`);
+  try {
+    const {tick, ms} = await findTick(ref);
+    const done = await Promise.allSettled(targets.map(c => setOnBoundary(c, tick, ms)));
+    const bad = targets.filter((c,i) => done[i].status==='rejected');
+    say(bad.length ? `Could not set: ${bad.map(c=>`${c.name} (${done[targets.indexOf(c)].reason.message})`).join(', ')}`
+                   : `Done: ${targets.map(c=>c.name).join(', ')} now match ${ref.name}.`, bad.length>0);
+    await checkClocks();
+  } catch(e){ say(e.message, true); }
+  busyClock(false);
+}
+async function syncToPhone(){
+  const list = goPros();
+  if (list.some(c => c.st[ST.enc]===1)) return say('Stop recording before changing clocks.', true);
+  busyClock(true); say('Setting clocks to the phone time…');
+  const tick = Math.floor(Date.now()/1000)*1000, base = phoneNow() - (Date.now()-tick);
+  const done = await Promise.allSettled(list.map(c => setOnBoundary(c, tick, base)));
+  const bad = list.filter((c,i) => done[i].status==='rejected');
+  say(bad.length ? `Could not set: ${bad.map(c=>`${c.name} (${done[list.indexOf(c)].reason.message})`).join(', ')}` : 'All cameras set to the phone time.', bad.length>0);
+  await checkClocks(); busyClock(false);
+}
+async function checkClocks(){
+  const rows = [];
+  for (const c of goPros()){
+    try { const r = await readClock(c); const diff = Math.round((r.ms - (phoneNow() - (Date.now()-r.at)))/1000);
+      rows.push(`<div><span>${esc(c.name)}</span><span>${hms(r.ms)} · ${diff===0?'same as phone':(diff>0?'+':'')+diff+' s vs phone'}</span></div>`); }
+    catch(e){ rows.push(`<div><span>${esc(c.name)}</span><span>can't read: ${esc(e.message)}</span></div>`); }
+  }
+  $('#clk').innerHTML = rows.join('');
+}
+$('#syncRef').addEventListener('click', syncToRef);
+$('#syncPhone').addEventListener('click', syncToPhone);
+$('#readClk').addEventListener('click', () => { busyClock(true); checkClocks().finally(() => busyClock(false)); });
+$('#ref').addEventListener('change', () => { try { localStorage.setItem('sbaRef', $('#ref').selectedOptions[0]?.textContent||''); } catch {} });
+
+function renderClock(){
+  const list = goPros(), sel = $('#ref');
+  $('#clock').hidden = !list.length;
+  const keep = sel.value; let pref = ''; try { pref = localStorage.getItem('sbaRef')||''; } catch {}
+  const opts = list.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  if (sel.innerHTML !== opts) sel.innerHTML = opts;
+  const byPref = list.find(c => c.name===pref);
+  sel.value = list.some(c => String(c.id)===keep) ? keep : byPref ? byPref.id : (list[0]?.id ?? '');
+}
+
+$('#cams').addEventListener('click', e => {
+  const btn=e.target.closest('button[data-a]'); if(!btn) return;
+  const cam=cams.get(+btn.dataset.id); if(!cam) return;
+  const a=btn.dataset.a;
+  if (a==='one') shutter(cam, cam.st[ST.enc]!==1);
+  if (a==='hl') write(cam,'cmd',[0x18]).then(()=>{say('HiLight tagged on '+cam.name); navigator.vibrate&&navigator.vibrate(40);}).catch(e=>say(e.message,true));
+  if (a==='off') { cam.manual=true; clearTimeout(cam.retry); cam.dev.gatt.disconnect(); }
+  if (a==='re') { cam.tries=0; connect(cam); }
+  if (a==='rm') {                       // Forget: removes it here and drops Chrome's saved permission for it
+    cam.manual = true; clearTimeout(cam.retry); cams.delete(cam.id);
+    try { cam.dev.gatt.disconnect(); } catch {}
+    if (cam.dev.forget) cam.dev.forget().catch(()=>{});
+    render();
+  }
+});
+$('#rec').addEventListener('click', recordAll);
+$('#awake').addEventListener('change', updateWake);
+$('#add').addEventListener('click', addCamera);
+
+function noBluetooth(){
+  unsupported('<b>This browser can\'t use Bluetooth.</b> Open this page in Chrome on Android, or Chrome/Edge on a laptop. On iPhone use the Bluefy browser app.');
+  $('#add').disabled=true;
+}
+function framed(){
+  unsupported('<b>Bluetooth is blocked in this view.</b> Open the page in its own Chrome tab (not inside the Claude app), or from the copy hosted on your own site.');
+}
+
+if (!navigator.bluetooth) noBluetooth();
+else if (navigator.bluetooth.getAvailability) navigator.bluetooth.getAvailability().then(ok => { if(!ok) unsupported('<b>Bluetooth is off or unavailable.</b> Switch it on and reload.'); }).catch(()=>{});
+render(); restore();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(()=>{});   // installable + opens offline
+}
+</script>
+</body>
+</html>
