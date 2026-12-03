@@ -146,6 +146,23 @@ The app is a single `index.html` in this repository. When it changes on the `mai
 
 ---
 
+## Help test it
+
+Some cameras in the table above haven't been tried on a real camera yet. In particular, **DJI Osmo Action 4 / 5 Pro** support is built from DJI's published protocol but untested.
+
+If you have one of these cameras and an Android phone, you can test it in a couple of minutes. There's nothing to install:
+
+1. Open **https://garyknight1965.github.io/sba-camera-remote/** in Chrome.
+2. Follow the first-time setup for your camera above, then tap **+ Add camera**.
+3. Try **Record** and **Stop**, and check that the battery and SD readouts look right.
+
+Then let us know how it went, either by [opening an issue](https://github.com/garyknight1965/sba-camera-remote/issues) on this repository or by leaving a comment on the **Scottish Biker Abroad** YouTube channel. Please include:
+- your camera model and phone model
+- what worked, and what didn't
+- if it failed, the full red message under **+ Add camera** (it starts with "… failed while"), or a screenshot
+
+---
+
 ## Known limitations
 
 - Android + Chrome only, because of Web Bluetooth.
