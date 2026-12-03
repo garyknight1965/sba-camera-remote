@@ -1,6 +1,6 @@
 # SBA Camera Remote
 
-A phone app that starts and stops several action cameras at once over Bluetooth, built for filming motorcycle trips for the **Scottish Biker Abroad** YouTube channel.
+A phone app that starts and stops several action cameras at once over Bluetooth (GoPro, DJI Osmo Action and Insta360), built for filming motorcycle trips for the **Scottish Biker Abroad** YouTube channel.
 
 One big, glove-friendly record button starts every connected camera together. Each camera's card shows its battery, free SD space and recording time. The app can also sync the cameras' clocks, so footage from different cameras lines up in the edit.
 
@@ -15,6 +15,8 @@ One big, glove-friendly record button starts every connected camera together. Ea
 | GoPro HERO13 Black | Supported | Record/stop, battery, SD space, video time left, overheating warning, HiLight, clock read and set |
 | GoPro HERO (4K) | Works, not officially supported | Record/stop and clock sync tested. Some readouts or HiLight may be missing |
 | GoPro HERO9–HERO12 | Should work (official Open GoPro support) | Same as HERO13. Untested |
+| DJI Osmo Action 4 / 5 Pro | Supported via DJI's published protocol (untested) | Record/stop, battery, SD space, recording time left, overheating warning. No HiLight or clock sync |
+| DJI Osmo Action 6 / Osmo 360 | Should work (same DJI protocol) | Same as Action 4 / 5 Pro. Untested |
 | Insta360 X3 | Experimental | Start/stop only, no status. Untested |
 | GoPro HERO8 and older | Not supported | Not covered by the Open GoPro Bluetooth API |
 
@@ -51,13 +53,19 @@ If the line under **+ Add camera** says the browser can't remember cameras, thes
 
 ## First-time camera setup
 
-**Before you start:** close the **GoPro Quik** and **Insta360** apps completely. Each camera only takes one Bluetooth controller at a time.
+**Before you start:** close the **GoPro Quik**, **DJI Mimo** and **Insta360** apps completely. Each camera only takes one Bluetooth controller at a time.
 
 ### GoPro
 
 1. Switch the camera on.
 2. Put it in pairing mode: swipe down → **Preferences → Connections → Connect Device → GoPro Quik App**.
 3. In the app, tap **+ Add camera**, choose the GoPro, and accept the Android pairing request.
+
+### DJI Osmo Action 4 / 5 Pro
+
+1. On the camera, pull down the menu → **Settings → Wireless Connection** and make sure it's switched on. If it won't connect, reset the connection there.
+2. Tap **+ Add camera** and choose the Osmo.
+3. **First time only:** the camera shows a pop-up asking to allow the connection. Tap **Allow** on the camera within 30 seconds. After that it connects without asking.
 
 ### Insta360 X3 (experimental)
 
@@ -101,6 +109,8 @@ Clocks can't be changed while a camera is recording.
 | What you see | What to do |
 |---|---|
 | "failed while connecting" or "did not answer within 15 seconds" | Close Quik/Insta360 apps. Check the camera is on and close by. For a first connection, put the GoPro in pairing mode. |
+| Osmo: "the camera did not confirm in time" | Tap **Allow** on the camera's pop-up within 30 seconds. If no pop-up appears, go to Settings → Wireless Connection on the camera, reset the connection and try again. |
+| Osmo: "the connection was rejected on the camera" | You tapped Reject, or the camera refused. Reset Wireless Connection on the camera and add it again. |
 | "failed while opening the control channels" | Pairing didn't finish. In Android Bluetooth settings, **Forget** the camera, put the camera back in pairing mode, and add it again. |
 | Camera says *connected* but the app doesn't | Switch the camera off and on. The app will pick it up again. |
 | Cameras aren't remembered | Switch on the Chrome settings above, then add each camera once from the installed app (not a Claude or Drive link). |
@@ -121,6 +131,7 @@ The app is a single `index.html` in this repository. When it changes on the `mai
 ## How it works
 
 - **GoPro:** uses GoPro's official [Open GoPro Bluetooth API](https://gopro.github.io/OpenGoPro/ble). Commands go to the camera's control service (`0xFEA6`), and the camera sends live status updates back. A keep-alive is sent every 3 seconds so the camera doesn't sleep, and it also tells the app when a link has died.
+- **DJI Osmo:** uses the protocol DJI publishes for its Osmo Action GPS remote ([dji-sdk/Osmo-GPS-Controller-Demo](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo)): service `0xFFF0`, the app writes to `0xFFF5` and listens on `0xFFF4`. The app pairs as a remote, then sends record start/stop and receives status twice a second. DJI's protocol has no clock-setting command, so Osmos are left out of clock sync.
 - **Insta360 X3:** Insta360 hasn't published a Bluetooth API. Start/stop uses commands that hobbyists worked out, so it may not work on every firmware.
 - **Offline:** a small service worker (`sw.js`) keeps a copy of the app on the phone.
 

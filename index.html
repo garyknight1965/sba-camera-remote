@@ -114,10 +114,11 @@ a{color:var(--gold)}
       <li>Tap <b>+ Add camera</b>, pick the GoPro, and accept the pairing request from Android.</li>
       <li>Add a second camera the same way. The big button then starts and stops them all together.</li>
     </ol>
-    <p>Close the GoPro Quik and Insta360 apps first: a camera takes one Bluetooth controller at a time.</p>
+    <p>Close the GoPro Quik, DJI Mimo and Insta360 apps first: a camera takes one Bluetooth controller at a time.</p>
+    <p><b>DJI Osmo Action 4 / 5 Pro:</b> on the camera, pull down the menu → Settings → Wireless Connection and make sure it's on. Close the DJI Mimo app, tap + Add camera and pick the Osmo. The first time, the camera asks you to allow the connection: tap Allow on its screen. Record/stop, battery, SD space and recording time. No clock sync.</p>
     <p><b>Insta360 X3:</b> switch on the camera's Bluetooth, tap + Add camera and pick the "X3 …" entry. Start/stop only, and experimental: Insta360 hasn't published its Bluetooth commands, so this uses ones worked out by hobbyists.</p>
   </details>
-  <p class="foot">Uses GoPro's Open GoPro Bluetooth API. Officially supports HERO9–HERO13 Black. The small HERO (4K) isn't on GoPro's list: record should work, but battery/SD readouts or HiLight may not. The HERO8 isn't supported. Insta360 X3: experimental start/stop. · Build 10</p>
+  <p class="foot">Uses GoPro's Open GoPro Bluetooth API. Officially supports HERO9–HERO13 Black. The small HERO (4K) isn't on GoPro's list: record should work, but battery/SD readouts or HiLight may not. The HERO8 isn't supported. DJI Osmo Action 4 / 5 Pro via DJI's published remote protocol. Insta360 X3: experimental start/stop. · Build 11</p>
 </main>
 
 <script>
@@ -165,6 +166,107 @@ const write = (cam, key, payload) => rawWrite(cam, cam.ch[key], new Uint8Array([
 // Insta360 X3 (unofficial, community reverse-engineered): 16-byte frame, byte 7 = message code (4 start video, 5 stop video)
 const instaCmd = (cam, code) => rawWrite(cam, cam.ch.w, new Uint8Array([0x10,0,0,0,0x04,0,0,code,0,0x02,0x01,0,0,0x80,0,0]));
 
+// ---- DJI Osmo Action 4 / 5 Pro / 6 / Osmo 360: DJI's published R SDK protocol (github.com/dji-sdk/Osmo-GPS-Controller-Demo)
+// Frame: AA | ver/len(2, LE, 10-bit length) | CmdType | ENC | RES(3) | SEQ(2) | CRC16(SOF..SEQ) | CmdSet CmdID payload | CRC32(SOF..DATA)
+const DJI_SVC = 0xFFF0, DJI_N = 0xFFF4, DJI_W = 0xFFF5, DJI_ID = 0x12345678;
+const crc16 = b => { let c=0x3AA3; for (const x of b){ c^=x; for(let i=0;i<8;i++) c=(c&1)?(c>>>1)^0xA001:c>>>1; } return c&0xffff; };
+const crc32 = b => { let c=0x3AA3; for (const x of b){ c^=x; for(let i=0;i<8;i++) c=(c&1)?((c>>>1)^0xEDB88320)>>>0:c>>>1; } return c>>>0; };
+const le16 = v => [v&255, (v>>8)&255], le32 = v => [v&255, (v>>>8)&255, (v>>>16)&255, (v>>>24)&255];
+let djiSeqN = Math.floor(Math.random()*30000);
+function djiFrame(set, id, payload, type, seq){
+  const len = 12 + 2 + payload.length + 4;
+  const head = [0xAA, ...le16(len & 0x3FF), type, 0, 0,0,0, ...le16(seq)];
+  const body = [...head, ...le16(crc16(head)), set, id, ...payload];
+  return new Uint8Array([...body, ...le32(crc32(body))]);
+}
+// Send one frame; if the phone's Bluetooth packet size is too small for it, send it in 20-byte pieces
+async function djiSend(cam, set, id, payload, type, seq){
+  if (seq == null) seq = (djiSeqN = (djiSeqN+1) & 0xFFFF);
+  const f = djiFrame(set, id, payload, type, seq);
+  try { await rawWrite(cam, cam.ch.w, f); }
+  catch(e) { for (let i=0; i<f.length; i+=20) await rawWrite(cam, cam.ch.w, f.slice(i, i+20)); }
+  return seq;
+}
+function djiRequest(cam, set, id, payload, type, ms){
+  return new Promise((res, rej) => {
+    const seq = (djiSeqN = (djiSeqN+1) & 0xFFFF);
+    const t = setTimeout(() => { delete cam.djiPend[seq]; rej(new Error('no answer')); }, ms);
+    cam.djiPend[seq] = f => { clearTimeout(t); delete cam.djiPend[seq]; res(f); };
+    djiSend(cam, set, id, payload, type, seq).catch(e => { clearTimeout(t); delete cam.djiPend[seq]; rej(e); });
+  });
+}
+function djiWaitCmd(cam, set, id, ms){
+  return new Promise((res, rej) => {
+    const key = set*256+id;
+    const t = setTimeout(() => { delete cam.djiWait[key]; rej(new Error('the camera did not confirm in time (tap Allow on its screen)')); }, ms);
+    cam.djiWait[key] = f => { clearTimeout(t); delete cam.djiWait[key]; res(f); };
+  });
+}
+// Notifications can split or join frames: buffer bytes and cut out every complete, checksum-valid AA frame
+function djiFeed(cam, bytes){
+  if (!cam.djiBuf.length && bytes[0] === 0x55) return;        // Action 5 Pro also sends 0x55 frames: ignore
+  cam.djiBuf.push(...bytes);
+  const b = cam.djiBuf;
+  while (b.length) {
+    const s = b.indexOf(0xAA); if (s < 0) { b.length = 0; return; } if (s) b.splice(0, s);
+    if (b.length < 3) return;
+    const len = (b[1] | (b[2]<<8)) & 0x3FF;
+    if (len < 18) { b.shift(); continue; }
+    if (b.length < len) return;
+    const f = b.splice(0, len);
+    const okH = crc16(f.slice(0,10)) === (f[10] | f[11]<<8);
+    const okB = crc32(f.slice(0,len-4)) === ((f[len-4] | f[len-3]<<8 | f[len-2]<<16 | f[len-1]<<24)>>>0);
+    if (!okH || !okB) continue;
+    cam.heard = Date.now();
+    onDji(cam, {type:f[3], seq:f[8] | f[9]<<8, set:f[12], id:f[13], d:f.slice(14, len-4)});
+  }
+}
+function onDji(cam, f){
+  if (f.type & 0x20) { cam.djiPend[f.seq]?.(f); return; }      // response frame
+  cam.djiWait[f.set*256+f.id]?.(f);
+  if (f.set === 0x1D && f.id === 0x02 && f.d.length >= 31) {   // camera status push
+    const d = f.d, u16 = i => d[i] | d[i+1]<<8, u32 = i => (d[i] | d[i+1]<<8 | d[i+2]<<16 | d[i+3]<<24)>>>0;
+    const wasRec = cam.st[ST.enc]===1;
+    cam.st[ST.enc] = d[1] === 0x03 ? 1 : 0;
+    cam.st[ST.dur] = u16(5);
+    cam.st[ST.space] = u32(15) * 1024;                        // MB -> KB, as the GoPro readout
+    cam.st[ST.vleft] = u32(23);
+    cam.st[ST.hot] = d[30] >= 1 ? 1 : 0;
+    if (d.length >= 38) cam.st[ST.batt] = d[37];
+    const rec = cam.st[ST.enc]===1;
+    if (rec && !wasRec) cam.t0 = Date.now() - (cam.st[ST.dur]||0)*1000;
+    if (!rec) cam.t0 = null;
+    render();
+  }
+}
+// Pairing handshake: we ask, the camera answers, then the camera asks us (after Allow on first pairing) and we confirm
+async function djiHandshake(cam){
+  const key = 'sbaDjiPaired_' + cam.dev.id;
+  let paired = false; try { paired = localStorage.getItem(key)==='1'; } catch {}
+  let mac = null; try { mac = JSON.parse(localStorage.getItem('sbaDjiMac')); } catch {}
+  if (!Array.isArray(mac) || mac.length !== 6) {
+    mac = Array.from(crypto.getRandomValues(new Uint8Array(6)));   // this phone's stable identity for the camera's pairing list
+    try { localStorage.setItem('sbaDjiMac', JSON.stringify(mac)); } catch {}
+  }
+  const code = Math.floor(Math.random()*10000);
+  const req = [...le32(DJI_ID), 6, ...mac, ...new Array(10).fill(0), ...le32(0), 0, paired?0:1, ...le16(code), 0,0,0,0];
+  const camAsks = djiWaitCmd(cam, 0x00, 0x19, 35000);              // listen before sending: the camera may skip straight to its own request
+  camAsks.catch(() => {});
+  try {
+    const r = await djiRequest(cam, 0x00, 0x19, req, 0x02, 3000);
+    if (r.d.length >= 5 && r.d[4] !== 0) throw new Error(`camera refused the connection (code ${r.d[4]})`);
+  } catch(e) { if (e.message !== 'no answer') throw e; }
+  cam.state = paired ? 'Connecting…' : 'Tap Allow on the camera’s screen'; render();
+  const f = await camAsks;
+  if (f.d[26] !== 2) throw new Error('unexpected pairing reply from the camera');
+  if ((f.d[27] | f.d[28]<<8) !== 0) throw new Error('the connection was rejected on the camera');
+  cam.djiDev = f.d[0] | f.d[1]<<8 | f.d[2]<<16 | f.d[3]<<24;
+  await djiSend(cam, 0x00, 0x19, [...le32(DJI_ID), 0, 0,0,0,0], 0x20, f.seq);
+  try { localStorage.setItem(key, '1'); } catch {}
+}
+const djiRecord = (cam, on) => djiRequest(cam, 0x1D, 0x03, [...le32(0x33FF0000), on?0:1, 0,0,0,0], 0x01, 5000)
+  .then(r => { if (r.d[0] !== 0) throw new Error(`camera refused (code ${r.d[0]})`); });
+
 function onPacket(cam, key, p){
   if (key==='qR' && [0x13,0x53,0x93].includes(p[0])) {
     const wasRec = cam.st[ST.enc]===1;
@@ -190,8 +292,10 @@ async function addCamera(){
   let dev;
   try {
     dev = await navigator.bluetooth.requestDevice({
-      filters:[{services:[SVC]},{namePrefix:'GoPro'},{namePrefix:'X3'},{namePrefix:'Insta360'},{services:[INSTA]}],
-      optionalServices:[SVC, INSTA]});
+      filters:[{services:[SVC]},{namePrefix:'GoPro'},{namePrefix:'X3'},{namePrefix:'Insta360'},{services:[INSTA]},
+               {manufacturerData:[{companyIdentifier:0x08AA, dataPrefix:new Uint8Array([0,0,0xFA]), mask:new Uint8Array([0,0,0xFF])}]},
+               {namePrefix:'Osmo'}],
+      optionalServices:[SVC, INSTA, DJI_SVC]});
   } catch(e) {
     if (e.name==='NotFoundError') return say('No camera picked.');
     if (e.name==='SecurityError') return framed();
@@ -250,9 +354,32 @@ async function connect(cam){
     step='finding the control service';
     let svc;
     try { svc = await srv.getPrimaryService(SVC); cam.kind='gopro'; }
-    catch { svc = await srv.getPrimaryService(INSTA); cam.kind='insta'; }
+    catch {
+      try { svc = await srv.getPrimaryService(DJI_SVC); cam.kind='dji'; }
+      catch { svc = await srv.getPrimaryService(INSTA); cam.kind='insta'; }
+    }
     step='opening the control channels (needs pairing)';
     cam.ch = {}; cam.queue = Promise.resolve();
+    if (cam.kind==='dji') {
+      cam.ch.w = await svc.getCharacteristic(DJI_W);
+      cam.ch.n = await svc.getCharacteristic(DJI_N);
+      for (const [c, h] of cam.handlers || []) c.removeEventListener('characteristicvaluechanged', h);
+      cam.djiBuf = []; cam.djiPend = {}; cam.djiWait = {};
+      const h = e => { const v=e.target.value; djiFeed(cam, Array.from(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))); };
+      cam.ch.n.addEventListener('characteristicvaluechanged', h); cam.handlers = [[cam.ch.n, h]];
+      await cam.ch.n.startNotifications();
+      step='pairing with the camera';
+      await djiHandshake(cam);
+      cam.conn = true; cam.state=''; cam.tries=0; cam.manual=false;
+      step='asking for camera status';
+      await djiSend(cam, 0x1D, 0x05, [3, 20, 0,0,0,0], 0x00);      // status pushes: 2 per second + on every change
+      // watchdog: the camera pushes status twice a second, so 15 s of silence means the link is dead
+      clearInterval(cam.ka); cam.heard = Date.now();
+      cam.ka = setInterval(() => { if (cam.conn && Date.now() - cam.heard > 15000) dead(cam); }, 3000);
+      cam.ok = true; cam.quiet = false;
+      say(`${cam.name} connected.`);
+      return;
+    }
     if (cam.kind==='insta') {
       cam.ch.w = await svc.getCharacteristic(INSTA_W);
       try { cam.ch.n = await svc.getCharacteristic(INSTA_N); await cam.ch.n.startNotifications(); } catch {}
@@ -338,6 +465,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function shutter(cam, on){
+  if (cam.kind==='dji') return djiRecord(cam, on).catch(e => say(`${cam.name}: ${e.message}`, true));
   if (cam.kind==='insta') return instaCmd(cam, on?4:5)
     .then(() => { cam.st[ST.enc]=on?1:0; cam.t0=on?Date.now():null; render(); })
     .catch(e => say(`${cam.name}: ${e.message}`, true));
@@ -376,7 +504,7 @@ function render(){
         ${s[ST.hot]?'<p class="warn">Camera is running hot.</p>':''}` : ''}
       <div class="row">
         ${c.conn ? `<button class="b" data-a="one" data-id="${c.id}">${r?'Stop':'Record'}</button>
-        ${c.kind!=='insta' ? `<button class="b" data-a="hl" data-id="${c.id}" ${r?'':'disabled'}>HiLight</button>` : ''}
+        ${c.kind==='gopro' ? `<button class="b" data-a="hl" data-id="${c.id}" ${r?'':'disabled'}>HiLight</button>` : ''}
         <button class="b" data-a="off" data-id="${c.id}">Disconnect</button>`
         : `<button class="b" data-a="re" data-id="${c.id}">Reconnect</button>
         <button class="b" data-a="rm" data-id="${c.id}">Forget</button>`}
