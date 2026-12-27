@@ -1,0 +1,186 @@
+package nl.sba.cam
+
+import android.Manifest.permission.*
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.*
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.*
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.*
+
+@SuppressLint("SetTextI18n", "MissingPermission")
+class MainActivity : Activity() {
+    private val ui = Handler(Looper.getMainLooper())
+    private val ink = Color.parseColor("#F4F6FB"); private val mute = Color.parseColor("#A9B6D8")
+    private val gold = Color.parseColor("#F2C14E"); private val red = Color.parseColor("#E5383B")
+    private val card = Color.parseColor("#0F2459"); private val line = Color.parseColor("#2A4288")
+    private lateinit var rec: Button; private lateinit var timer: TextView; private lateinit var sub: TextView
+    private lateinit var gps: TextView; private lateinit var box: LinearLayout; private lateinit var end: Button
+    private lateinit var share: Button; private lateinit var msg: TextView; private lateinit var battery: Button
+    private var shown = ""
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun shape(fill: Int, stroke: Int, r: Int, w: Int = 1) = GradientDrawable().apply { setColor(fill); setStroke(dp(w), stroke); cornerRadius = dp(r).toFloat() }
+    private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        textSize = size; setTextColor(color); if (bold) typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD) }
+    private fun button(label: String, main: Boolean = false, tap: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 17f; minHeight = dp(56)
+        setTextColor(if (main) Color.parseColor("#1B1503") else ink)
+        background = shape(if (main) gold else card, if (main) gold else line, 12); stateListAnimator = null
+        setOnClickListener { tap() } }
+    private fun LinearLayout.put(v: View, top: Int = 12, w: Int = MATCH_PARENT, hgt: Int = WRAP_CONTENT) {
+        addView(v, LinearLayout.LayoutParams(w, hgt).apply { topMargin = dp(top); gravity = Gravity.CENTER_HORIZONTAL }) }
+
+    override fun onCreate(s: Bundle?) {
+        super.onCreate(s)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(40)) }
+        setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
+        col.put(text(26f, ink, true).apply { text = "SBA Cam GPS" }, 0)
+        gps = text(16f, mute); col.put(gps, 4)
+        rec = Button(this).apply { textSize = 34f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            stateListAnimator = null; setOnClickListener { withService { it.toggle() } } }
+        col.put(rec, 24, dp(220), dp(220))
+        timer = text(44f, ink, true).apply { gravity = Gravity.CENTER }; col.put(timer, 14)
+        sub = text(16f, mute).apply { gravity = Gravity.CENTER }; col.put(sub, 2)
+        end = button("End ride and save GPX", true) { confirmEnd() }; col.put(end, 18)
+        msg = text(15f, gold).apply { gravity = Gravity.CENTER }; col.put(msg)
+        share = button("Share last GPX") { shareLast() }; col.put(share)
+        box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; col.put(box, 0)
+        col.put(button("+ Add GoPro") { addCamera() }, 14)
+        battery = button("Let it run with the screen off") { openSettings() }; col.put(battery)
+        col.put(text(14f, mute).apply {
+            text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
+                "Without cameras, REC only records GPS. Close the web version, Quik and any other camera app first.\n\nTest version 0.1" }, 20)
+        askPermissions()
+    }
+
+    // ---- permissions
+    private fun askPermissions() {
+        val need = mutableListOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 31) need += listOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
+        if (Build.VERSION.SDK_INT >= 33) need += POST_NOTIFICATIONS
+        if (need.any { !RideService.allowed(this, it) }) requestPermissions(need.toTypedArray(), 1)
+    }
+    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { startRide() }
+
+    private fun startRide(): Boolean {
+        if (!RideService.allowed(this, ACCESS_FINE_LOCATION)) {
+            RideService.message = "Allow precise location for SBA Cam GPS in the phone's settings"; return false }
+        if (RideService.me == null) startForegroundService(Intent(this, RideService::class.java))
+        return true
+    }
+    private fun withService(tries: Int = 20, f: (RideService) -> Unit) {
+        val s = RideService.me
+        if (s != null) f(s) else if (startRide() && tries > 0) ui.postDelayed({ withService(tries - 1, f) }, 150)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        RideService.recover(this)
+        if (!closed && RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide()
+        ui.post(refresh)
+    }
+    override fun onPause() { super.onPause(); ui.removeCallbacks(refresh); stopScan() }
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); closed = false }
+    private var closed = false
+
+    private fun confirmEnd() {
+        val busy = RideService.me?.cams?.any { it.recording } == true
+        AlertDialog.Builder(this).setTitle("End the ride?")
+            .setMessage(if (busy) "A camera is still recording. Ending the ride saves the GPX but does not stop the camera." else "This saves the GPX and switches GPS off.")
+            .setPositiveButton("End ride") { _, _ -> closed = true; RideService.me?.end() }
+            .setNegativeButton("Keep riding", null).show()
+    }
+    private fun shareLast() {
+        val u = RideService.lastFile ?: return
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/gpx+xml")
+            .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share GPX"))
+    }
+    private fun openSettings() {
+        Toast.makeText(this, "Tap Battery, then Unrestricted", Toast.LENGTH_LONG).show()
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    // ---- find a camera
+    private var scan: ScanCallback? = null
+    private fun scanner() = getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
+    private fun addCamera() {
+        if (Build.VERSION.SDK_INT >= 31 && !RideService.allowed(this, BLUETOOTH_SCAN)) return askPermissions()
+        val sc = scanner() ?: run { RideService.message = "Switch Bluetooth on first"; return }
+        val found = ArrayList<Pair<BluetoothDevice, String>>()
+        val list = ArrayAdapter<String>(this, android.R.layout.simple_list_item_1)
+        val cb = object : ScanCallback() {
+            override fun onScanResult(t: Int, r: ScanResult) {
+                if (found.any { it.first.address == r.device.address }) return
+                val n = r.scanRecord?.deviceName ?: r.device.name ?: "GoPro"
+                found.add(r.device to n); list.add(n)
+            }
+            override fun onScanFailed(e: Int) { RideService.message = "Bluetooth search failed ($e)" }
+        }
+        stopScan(); scan = cb
+        sc.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(GoPro.SERVICE)).build()),
+            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
+        AlertDialog.Builder(this).setTitle("Looking for GoPros…")
+            .setAdapter(list) { _, i -> val (d, n) = found[i]; withService { it.add(d, n) } }
+            .setNegativeButton("Cancel", null).setOnDismissListener { stopScan() }.show()
+        Toast.makeText(this, "First time: on the GoPro go to Preferences > Connections > Connect Device > GoPro Quik App", Toast.LENGTH_LONG).show()
+    }
+    private fun stopScan() { scan?.let { try { scanner()?.stopScan(it) } catch (_: Exception) {} }; scan = null }
+
+    // ---- screen
+    private fun hms(ms: Long): String { val s = maxOf(0, ms / 1000); return "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) }
+    private val refresh = object : Runnable { override fun run() { draw(); ui.postDelayed(this, 500) } }
+
+    private fun draw() {
+        val s = RideService.me
+        val cams = s?.cams ?: emptyList<GoPro>()
+        val live = cams.filter { it.ready }; val on = cams.count { it.recording }
+        val log = s?.logging == true
+        rec.text = if (live.any { it.recording }) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC"
+        rec.isEnabled = !(log && live.isEmpty())
+        rec.background = shape(if (on > 0 || log && live.isEmpty()) Color.parseColor("#2B0B10") else red, if (on > 0) red else ink, 200, 8)
+        timer.text = if (log) hms(SystemClock.elapsedRealtime() - s!!.logSince) else "00:00:00"
+        sub.text = if (log) "%.1f km · %d GPS points · %d recording".format(s!!.metres / 1000, s.points, on)
+            else if (cams.isEmpty()) "No cameras added: REC records GPS only" else "${live.size} of ${cams.size} cameras ready"
+        val l = s?.fix
+        val age = l?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000_000 }
+        gps.text = when { s == null -> "GPS off"; l == null -> "Waiting for GPS (works best outside)"
+            age!! > 10 -> "GPS lost ${age}s ago"; else -> "GPS OK, about ${l.accuracy.toInt()} m" }
+        gps.setTextColor(if (l != null && age!! <= 10) Color.parseColor("#4CD28A") else gold)
+        end.visibility = if (log) View.VISIBLE else View.GONE
+        share.visibility = if (RideService.lastFile != null && !log) View.VISIBLE else View.GONE
+        msg.text = RideService.message
+        msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
+        battery.visibility = if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
+        val sig = cams.joinToString("|") { "${it.device.address}${it.state}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        if (sig != shown) { shown = sig; box.removeAllViews(); cams.forEach { box.put(camCard(it, s!!), 14) } }
+    }
+
+    private fun camCard(c: GoPro, s: RideService) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; background = shape(card, line, 16); setPadding(dp(14), dp(12), dp(14), dp(14))
+        put(text(20f, ink, true).apply { text = c.name }, 0)
+        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) "Recording" else if (c.recording) "Was recording · ${c.state}" else c.state }, 2)
+        if (c.ready) {
+            val b = c.status[Status.BATTERY]; val g = c.status[Status.SPACE_KB]; val v = c.status[Status.VIDEO_LEFT]
+            put(text(16f, ink).apply { text = "Battery ${b?.let { "$it%" } ?: "–"} · SD ${g?.let { "%.0f GB".format(it / 1048576.0) } ?: "–"} · ${v?.let { "${it / 3600}h ${it / 60 % 60}m left" } ?: "–"}" }, 6)
+            if (c.status[Status.HOT] == 1L) put(text(15f, gold).apply { text = "Camera is running hot" }, 4)
+        }
+        val row = LinearLayout(this@MainActivity)
+        fun b(t: String, f: () -> Unit) = row.addView(button(t) { f() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        if (c.ready) { b(if (c.recording) "Stop" else "Record") { s.one(c) }; if (c.recording) b("HiLight") { s.hilight(c) }; b("Disconnect") { s.disconnect(c) } }
+        else { b("Reconnect") { s.reconnect(c) }; b("Forget") { s.forget(c) } }
+        put(row, 10)
+    }
+}

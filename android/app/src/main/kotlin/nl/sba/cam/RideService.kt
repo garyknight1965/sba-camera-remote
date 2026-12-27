@@ -1,0 +1,245 @@
+package nl.sba.cam
+
+import android.Manifest.permission.*
+import android.annotation.SuppressLint
+import android.app.*
+import android.bluetooth.*
+import android.content.*
+import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.content.pm.ServiceInfo
+import android.location.*
+import android.net.Uri
+import android.os.*
+import android.provider.MediaStore
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+
+/** Keeps the cameras connected and the GPS running while the screen is off. */
+@SuppressLint("MissingPermission")
+class RideService : Service(), LocationListener {
+    companion object {
+        const val TOGGLE = "nl.sba.cam.TOGGLE"
+        const val END = "nl.sba.cam.END"
+        private const val CHANNEL = "ride"
+        @Volatile var me: RideService? = null
+        @Volatile var lastFile: Uri? = null
+        @Volatile var lastFileName = ""
+        @Volatile var message = ""
+
+        fun allowed(c: Context, p: String) = c.checkSelfPermission(p) == PERMISSION_GRANTED
+        fun canBluetooth(c: Context) = Build.VERSION.SDK_INT < 31 || allowed(c, BLUETOOTH_CONNECT)
+        private fun live(c: Context) = File(c.filesDir, "ride.csv")
+
+        /** Turns a ride left over from a crash or restart into a GPX file. */
+        fun recover(c: Context) {
+            if (me == null && live(c).exists() && export(c)) message = "Your last ride wasn't ended, so I saved it: $lastFileName"
+        }
+
+        private fun export(c: Context): Boolean {
+            val f = live(c)
+            val first = f.useLines { l -> l.firstOrNull { it.startsWith("P,") }?.split(",")?.get(1)?.toLongOrNull() }
+            if (first == null) { f.delete(); message = "Nothing saved: no GPS position was received"; return false }
+            val name = "SBA ride " + SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date(first))
+            return try {
+                val gpx = f.useLines { RideFile.toGpx(it, name) }
+                val v = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.gpx")
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/gpx+xml")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SBA Cam")
+                }
+                val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                c.contentResolver.openOutputStream(uri)!!.use { it.write(gpx.toByteArray()) }
+                f.delete()
+                lastFile = uri; lastFileName = "$name.gpx"
+                message = "Saved in Downloads/SBA Cam: $lastFileName"
+                true
+            } catch (e: Exception) { message = "Could not save the ride yet: ${e.message}"; false }
+        }
+    }
+
+    val cams = CopyOnWriteArrayList<GoPro>()
+    @Volatile var logging = false; private set
+    @Volatile var logSince = 0L; private set
+    @Volatile var points = 0; private set
+    @Volatile var metres = 0.0; private set
+    @Volatile var fix: Location? = null; private set
+
+    private lateinit var thread: HandlerThread
+    private lateinit var h: Handler
+    private var wake: PowerManager.WakeLock? = null
+    private var out: java.io.Writer? = null
+    private var clockOffset = 0L          // GPS time minus phone time, in ms
+    private var prev: Location? = null
+    private var noteText = ""
+
+    private val bondWatch = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            @Suppress("DEPRECATION") val d: BluetoothDevice? = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            val s = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, -1)
+            cams.find { it.device.address == d?.address }?.bondChanged(s)
+        }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() { note(); h.postDelayed(this, 5000) }
+    }
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        thread = HandlerThread("ride").apply { start() }
+        h = Handler(thread.looper)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Ride recording", NotificationManager.IMPORTANCE_LOW))
+        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+        if (canBluetooth(this)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        try { startForeground(1, build("Getting ready"), type) }
+        catch (e: Exception) { message = "Android wouldn't start the ride service: ${e.message}"; stopSelf(); return }
+        me = this
+        wake = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sbacam:ride").apply { acquire() }
+        try {
+            getSystemService(LocationManager::class.java)
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, thread.looper)
+        } catch (e: Exception) { message = "GPS isn't available: ${e.message}" }
+        val f = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondWatch, f, null, h, RECEIVER_EXPORTED)
+        else registerReceiver(bondWatch, f, null, h)
+        h.post { restore() }
+        h.post(tick)
+    }
+
+    override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
+        when (i?.action) { TOGGLE -> toggle(); END -> end() }
+        return START_NOT_STICKY
+    }
+
+    // ---- cameras
+    private fun adapter() = getSystemService(BluetoothManager::class.java)?.adapter
+    private fun prefs() = getSharedPreferences("cams", MODE_PRIVATE)
+
+    private fun restore() {
+        val a = adapter() ?: return
+        if (!canBluetooth(this)) return
+        for ((addr, name) in prefs().all) if (cams.none { it.device.address == addr })
+            cams.add(GoPro(this, a.getRemoteDevice(addr), name.toString(), h, ::changed).also { it.connect(true) })
+    }
+
+    fun add(d: BluetoothDevice, name: String) = h.post {
+        prefs().edit().putString(d.address, name).apply()
+        val c = cams.find { it.device.address == d.address } ?: GoPro(this, d, name, h, ::changed).also { cams.add(it) }
+        c.connect(false)
+    }
+    fun forget(c: GoPro) = h.post { prefs().edit().remove(c.device.address).apply(); c.disconnect(); cams.remove(c) }
+    fun reconnect(c: GoPro) = h.post { c.connect(false) }
+    fun disconnect(c: GoPro) = h.post { c.disconnect() }
+    fun one(c: GoPro) = h.post { if (!c.recording) startLog(); c.shutter(!c.recording) }
+    fun hilight(c: GoPro) = h.post { c.hilight(); event("${c.name}: HiLight") }
+
+    private fun changed(c: GoPro, e: String?) {
+        if (e != null) {
+            if (c.recording && e.endsWith("started")) startLog()   // also when REC is pressed on the camera itself
+            event(e)
+            note()
+        }
+    }
+
+    /** The big button: all cameras together. Without cameras it only starts the GPS log. */
+    fun toggle() = h.post {
+        val live = cams.filter { it.ready }
+        val rec = live.any { it.recording }
+        if (!logging) startLog()
+        event(if (rec) "STOP pressed" else "REC pressed")
+        live.forEach { if (it.recording == rec) it.shutter(!rec) }
+        getSystemService(Vibrator::class.java)?.vibrate(
+            if (rec) VibrationEffect.createWaveform(longArrayOf(0, 60, 60, 60), -1) else VibrationEffect.createOneShot(120, -1))
+        note()
+    }
+
+    // ---- GPS log: runs from the first REC until End ride, so a dropped camera link never stops it
+    private fun startLog() {
+        if (logging) return
+        if (live(this).exists() && !export(this)) if (live(this).exists()) return
+        out = live(this).bufferedWriter()
+        logging = true; logSince = SystemClock.elapsedRealtime(); points = 0; metres = 0.0; prev = null; message = ""
+        fix?.let { if (age(it) < 5000) log(it) }
+        note()
+    }
+
+    private fun age(l: Location) = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
+
+    override fun onLocationChanged(l: Location) {
+        fix = l
+        clockOffset = l.time - (System.currentTimeMillis() - age(l))
+        if (logging) log(l)
+    }
+    override fun onProviderEnabled(p: String) {}
+    override fun onProviderDisabled(p: String) { message = "Location is switched off on the phone" }
+
+    private fun log(l: Location) {
+        put(RideFile.point(l.time, l.latitude, l.longitude, if (l.hasAltitude()) l.altitude else null,
+            if (l.hasSpeed()) l.speed else null, if (l.hasAccuracy()) l.accuracy else null))
+        val good = !l.hasAccuracy() || l.accuracy < 30
+        val moving = !l.hasSpeed() || l.speed > 0.8f
+        if (good) { prev?.let { if (moving) metres += it.distanceTo(l) }; prev = l }
+        points++
+    }
+
+    private fun event(text: String) {
+        if (!logging) return
+        val l = fix?.takeIf { age(it) < 10_000 }
+        put(RideFile.event(System.currentTimeMillis() + clockOffset, l?.latitude, l?.longitude, text))
+    }
+
+    private fun put(s: String) {
+        try { out?.run { write(s + "\n"); flush() } } catch (e: Exception) { message = "Can't write the ride: ${e.message}" }
+    }
+
+    /** Saves the ride and lets go of the cameras and the GPS. It doesn't stop a camera that is still recording. */
+    fun end() = h.post {
+        if (logging) {
+            event("Ride ended")
+            logging = false
+            out?.close(); out = null
+            export(this)
+        }
+        stopSelf()
+    }
+
+    // ---- notification
+    private fun build(text: String): Notification {
+        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        fun act(a: String, n: Int) = PendingIntent.getService(this, n, Intent(this, RideService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
+        val rec = cams.any { it.recording }
+        return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(if (logging) "SBA Cam is recording GPS" else "SBA Cam is ready").setContentText(text)
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(Notification.Action.Builder(null, if (rec) "STOP cameras" else "REC", act(TOGGLE, 1)).build())
+            .addAction(Notification.Action.Builder(null, if (logging) "End ride" else "Close", act(END, 2)).build())
+            .build()
+    }
+
+    private fun note() {
+        val on = cams.count { it.ready }; val rec = cams.count { it.recording }
+        val gps = fix?.takeIf { age(it) < 10_000 }?.let { "GPS OK" } ?: "waiting for GPS"
+        val s = "$gps · $on of ${cams.size} cameras connected" + (if (rec > 0) " · $rec recording" else "") + "|$logging"
+        if (s == noteText) return
+        noteText = s
+        getSystemService(NotificationManager::class.java).notify(1, build(s.substringBefore("|")))
+    }
+
+    override fun onDestroy() {
+        me = null
+        try { getSystemService(LocationManager::class.java).removeUpdates(this) } catch (_: Exception) {}
+        try { unregisterReceiver(bondWatch) } catch (_: Exception) {}
+        h.removeCallbacks(tick)
+        h.post { cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
+        wake?.let { if (it.isHeld) it.release() }
+        getSystemService(NotificationManager::class.java).cancel(1)
+        super.onDestroy()
+    }
+}
