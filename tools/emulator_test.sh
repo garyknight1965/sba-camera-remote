@@ -3,21 +3,17 @@
 set -e
 P=nl.sba.cam
 mkdir -p shots
-tap() { # tap the button with this text, scrolling is not needed for these
-  for i in 1 2 3 4 5 6; do
-    adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1 || true
-    B=$(adb exec-out cat /sdcard/u.xml | grep -oE "text=\"$1\"[^>]*bounds=\"[^\"]*\"" | head -1 | grep -oE '[0-9]+,[0-9]+' | tr '\n' ' ' || true)
-    if [ -n "$B" ]; then set -- "$1" $(echo $B | tr ',' ' '); adb shell input tap $((($2+$4)/2)) $((($3+$5)/2)); return 0; fi
-    sleep 2
-  done
-  echo "button not found: $1"; adb exec-out screencap -p > shots/fail.png; adb logcat -d | grep -iE "sba|AndroidRuntime" | tail -60; exit 1
+tap() { # colour, name: finds the button by its colour on a screenshot
+  adb exec-out screencap -p > shots/now.png
+  XY=$(python3 tools/find_colour.py shots/now.png "$1") || { echo "button not found: $2"; cp shots/now.png shots/fail.png; adb logcat -d | grep -E "nl.sba|FATAL" | tail -40; exit 1; }
+  echo "tap $2 at $XY"; adb shell input tap $XY
 }
 adb install -g app.apk
 adb emu geo fix 5.9100 51.9800
 adb shell am start -W -n $P/.MainActivity
 sleep 6; adb emu geo fix 5.9101 51.9800; sleep 3
 adb exec-out screencap -p > shots/1-ready.png
-tap REC
+tap e5383b REC
 sleep 3; adb exec-out screencap -p > shots/2-recording.png
 adb shell input keyevent KEYCODE_SLEEP; sleep 2
 adb shell dumpsys power | grep -E "mWakefulness=" | head -1
@@ -27,10 +23,11 @@ adb shell dumpsys activity services $P | grep -E "isForeground|types=" | head -3
 adb shell dumpsys power | grep -E "mWakefulness=" | head -1
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3
 adb exec-out screencap -p > shots/3-after-screen-off.png
-tap "End ride and save GPX"; sleep 1; tap "(End ride|END RIDE)"
+tap f2c14e "End ride and save"; sleep 2; adb exec-out screencap -p > shots/3b-dialog.png; tap f2c14e:right "End ride"
 sleep 4; adb exec-out screencap -p > shots/4-saved.png
 adb shell ls -l '"/sdcard/Download/SBA Cam/"'
 adb pull "/sdcard/Download/SBA Cam/." shots/
+rm -f shots/now.png
 adb logcat -d | grep -A15 "FATAL EXCEPTION" && exit 1 || true
 python3 - <<'PY'
 import glob, xml.etree.ElementTree as E, datetime as D

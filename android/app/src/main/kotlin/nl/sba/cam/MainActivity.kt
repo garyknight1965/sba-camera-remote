@@ -143,25 +143,29 @@ class MainActivity : Activity() {
     private fun hms(ms: Long): String { val s = maxOf(0, ms / 1000); return "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) }
     private val refresh = object : Runnable { override fun run() { draw(); ui.postDelayed(this, 500) } }
 
+    private fun TextView.show(t: String) { if (text.toString() != t) text = t }
+    private var recLook = ""
+
     private fun draw() {
         val s = RideService.me
         val cams = s?.cams ?: emptyList<GoPro>()
         val live = cams.filter { it.ready }; val on = cams.count { it.recording }
         val log = s?.logging == true
-        rec.text = if (live.any { it.recording }) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC"
+        rec.show(if (live.any { it.recording }) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC")
         rec.isEnabled = !(log && live.isEmpty())
-        rec.background = shape(if (on > 0 || log && live.isEmpty()) Color.parseColor("#2B0B10") else red, if (on > 0) red else ink, 200, 8)
-        timer.text = if (log) hms(SystemClock.elapsedRealtime() - s!!.logSince) else "00:00:00"
-        sub.text = if (log) "%.1f km · %d GPS points · %d recording".format(s!!.metres / 1000, s.points, on)
-            else if (cams.isEmpty()) "No cameras added: REC records GPS only" else "${live.size} of ${cams.size} cameras ready"
+        val look = "${on > 0}${log && live.isEmpty()}"
+        if (look != recLook) { recLook = look; rec.background = shape(if (on > 0 || log && live.isEmpty()) Color.parseColor("#2B0B10") else red, if (on > 0) red else ink, 200, 8) }
+        timer.show(if (log) hms(SystemClock.elapsedRealtime() - s!!.logSince) else "00:00:00")
+        sub.show(if (log) "%.1f km · %d GPS points · %d recording".format(s!!.metres / 1000, s.points, on)
+            else if (cams.isEmpty()) "No cameras added: REC records GPS only" else "${live.size} of ${cams.size} cameras ready")
         val l = s?.fix
         val age = l?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000_000 }
-        gps.text = when { s == null -> "GPS off"; l == null -> "Waiting for GPS (works best outside)"
-            age!! > 10 -> "GPS lost ${age}s ago"; else -> "GPS OK, about ${l.accuracy.toInt()} m" }
+        gps.show(when { s == null -> "GPS off"; l == null -> "Waiting for GPS (works best outside)"
+            age!! > 10 -> "GPS lost ${age}s ago"; else -> "GPS OK, about ${l.accuracy.toInt()} m" })
         gps.setTextColor(if (l != null && age!! <= 10) Color.parseColor("#4CD28A") else gold)
         end.visibility = if (log) View.VISIBLE else View.GONE
         share.visibility = if (RideService.lastFile != null && !log) View.VISIBLE else View.GONE
-        msg.text = RideService.message
+        msg.show(RideService.message)
         msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
         battery.visibility = if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
         val sig = cams.joinToString("|") { "${it.device.address}${it.state}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
