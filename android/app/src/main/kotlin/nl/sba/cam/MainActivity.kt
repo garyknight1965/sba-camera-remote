@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var rec: Button; private lateinit var timer: TextView; private lateinit var sub: TextView
     private lateinit var gps: TextView; private lateinit var box: LinearLayout; private lateinit var end: Button
     private lateinit var share: Button; private lateinit var msg: TextView; private lateinit var battery: Button
+    private lateinit var clocks: Button
     private var shown = ""
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -58,11 +59,12 @@ class MainActivity : Activity() {
         msg = text(15f, gold).apply { gravity = Gravity.CENTER }; col.put(msg)
         share = button("Share last GPX") { shareLast() }; col.put(share)
         box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; col.put(box, 0)
+        clocks = button("Set camera clocks to GPS time") { withService { it.setClocks() } }; col.put(clocks, 14)
         col.put(button("+ Add GoPro") { addCamera() }, 14)
         battery = button("Let it run with the screen off") { openSettings() }; col.put(battery)
         col.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
-                "Without cameras, REC only records GPS. Close the web version, Quik and any other camera app first.\n\nTest version 0.1" }, 20)
+                "Without cameras, REC only records GPS. Close the web version, Quik and any other camera app first.\n\nTest version 0.2" }, 20)
         askPermissions()
     }
 
@@ -165,10 +167,11 @@ class MainActivity : Activity() {
         gps.setTextColor(if (l != null && age!! <= 10) Color.parseColor("#4CD28A") else gold)
         end.visibility = if (log) View.VISIBLE else View.GONE
         share.visibility = if (RideService.lastFile != null && !log) View.VISIBLE else View.GONE
+        clocks.visibility = if (live.isEmpty()) View.GONE else View.VISIBLE
         msg.show(RideService.message)
         msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
         battery.visibility = if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
-        val sig = cams.joinToString("|") { "${it.device.address}${it.state}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        val sig = cams.joinToString("|") { "${it.device.address}${it.state}${it.clock}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); cams.forEach { box.put(camCard(it, s!!), 14) } }
     }
 
@@ -179,6 +182,7 @@ class MainActivity : Activity() {
         if (c.ready) {
             val b = c.status[Status.BATTERY]; val g = c.status[Status.SPACE_KB]; val v = c.status[Status.VIDEO_LEFT]
             put(text(16f, ink).apply { text = "Battery ${b?.let { "$it%" } ?: "–"} · SD ${g?.let { "%.0f GB".format(it / 1048576.0) } ?: "–"} · ${v?.let { "${it / 3600}h ${it / 60 % 60}m left" } ?: "–"}" }, 6)
+            if (c.clock.isNotEmpty()) put(text(16f, if (c.clock.startsWith("Clock matches")) Color.parseColor("#4CD28A") else gold).apply { text = c.clock }, 4)
             if (c.status[Status.HOT] == 1L) put(text(15f, gold).apply { text = "Camera is running hot" }, 4)
         }
         val row = LinearLayout(this@MainActivity)

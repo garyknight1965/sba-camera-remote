@@ -63,6 +63,46 @@ object Status {
     }
 }
 
+/** Camera clocks show local time. "wall" is that local time as if it were UTC, in ms. */
+object Clock {
+    private val utc = TimeZone.getTimeZone("UTC")
+    fun wall(t: Long, tz: TimeZone = TimeZone.getDefault()) = t + tz.getOffset(t)
+
+    /** Reply to Get Date Time: the year sits at byte 3, or 2 on cameras that leave out the length. */
+    fun parse(p: ByteArray): Long? {
+        if (p.size < 2 || p[1].toInt() != 0) return null
+        val u = { i: Int -> if (i < p.size) p[i].toInt() and 0xFF else 0 }
+        val o = listOf(3, 2).firstOrNull { (u(it) shl 8 or u(it + 1)) in 2000..2100 && p.size >= it + 7 } ?: return null
+        return java.util.GregorianCalendar(utc).apply {
+            clear(); set((u(o) shl 8) or u(o + 1), u(o + 2) - 1, u(o + 3), u(o + 4), u(o + 5), u(o + 6))
+        }.timeInMillis
+    }
+
+    private fun fields(wall: Long): ByteArray {
+        val c = java.util.GregorianCalendar(utc).apply { timeInMillis = wall }
+        val y = c.get(1)
+        return intArrayOf(y shr 8, y and 255, c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH),
+            c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE), c.get(java.util.Calendar.SECOND)).map { it.toByte() }.toByteArray()
+    }
+    fun setDateTime(wall: Long) = byteArrayOf(0x0D, 0x07) + fields(wall)
+    /** For cameras that refuse the command above: adds the offset from UTC and summer time. */
+    fun setLocal(wall: Long, tz: TimeZone = TimeZone.getDefault()): ByteArray {
+        val now = wall - tz.getOffset(wall)
+        val off = tz.getOffset(now) / 60000
+        return byteArrayOf(0x0F, 0x0A) + fields(wall) + byteArrayOf((off shr 8).toByte(), off.toByte(), if (tz.inDaylightTime(Date(now))) 1 else 0)
+    }
+
+    /** err = camera minus GPS, in ms */
+    fun describe(err: Long, ref: String): String {
+        val a = Math.abs(err)
+        if (a < 500) return "Clock matches $ref"
+        val s = (a + 500) / 1000
+        val size = if (a < 10_000) String.format(Locale.US, "%.1f s", a / 1000.0) else if (s < 120) "$s s"
+            else if (s < 86400) "${s / 3600}h ${s / 60 % 60}m ${s % 60}s" else "${s / 86400} days"
+        return "Clock $size ${if (err < 0) "behind" else "ahead of"} $ref"
+    }
+}
+
 /**
  * The ride is kept as plain lines while it happens, so a crash loses nothing:
  *   P,time,lat,lon,ele,speed,accuracy     E,time,lat,lon,text

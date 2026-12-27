@@ -40,6 +40,71 @@ class GoPro(
     private val queue = ArrayDeque<(BluetoothGatt) -> Boolean>()
     private var busy = false
 
+    // ---- clock
+    @Volatile var clock = ""; private set
+    @Volatile var clockBusy = false; private set
+    var clockTries = 0
+    private var reply: Pair<Int, (ByteArray?) -> Unit>? = null
+    private var readId = 0x0E
+    private var latency = 60L
+    private val noReply = Runnable { val r = reply; reply = null; r?.second?.invoke(null) }
+
+    private fun ask(p: ByteArray, f: (ByteArray?) -> Unit) {
+        if (!ready) return f(null)
+        reply = p[0].toInt() to f
+        h.postDelayed(noReply, 3000)
+        write(CMD, p)
+    }
+
+    /** Gives (camera wall time, moment it was read), or null. */
+    private fun readClock(now: () -> Long, second: Boolean = false, f: (Long, Long) -> Unit, bad: () -> Unit) {
+        val sent = now()
+        ask(byteArrayOf(readId.toByte())) { p ->
+            val got = now(); val v = p?.let { Clock.parse(it) }
+            if (v != null) { latency = (got - sent) / 2; f(v, (sent + got) / 2) }
+            else if (!second) { readId = if (readId == 0x0E) 0x10 else 0x0E; readClock(now, true, f, bad) }
+            else bad()
+        }
+    }
+
+    private fun clockDone(text: String, event: String?) { clockBusy = false; clock = text; changed(this, event) }
+
+    /** The camera only tells whole seconds, so watch for the moment its seconds change. */
+    fun checkClock(ref: String, now: () -> Long, wasSet: Boolean = false) {
+        if (!ready || recording || clockBusy && !wasSet) return
+        clockBusy = true
+        val stop = SystemClock.elapsedRealtime() + 2500
+        val fail = { clockDone("Camera clock can't be read", null) }
+        fun step(prev: Long?, prevAt: Long) {
+            readClock(now, false, { v, at ->
+                if (prev != null && v != prev) {
+                    val err = v - Clock.wall((prevAt + at) / 2)
+                    val text = Clock.describe(err, ref)
+                    clockDone(text, "$name: ${if (wasSet) "clock set. " else ""}$text")
+                } else if (SystemClock.elapsedRealtime() > stop) fail() else step(v, at)
+            }, fail)
+        }
+        step(null, 0)
+    }
+
+    /** Sends the new time so that it lands on the start of a second. */
+    fun setClock(ref: String, now: () -> Long) {
+        if (!ready || recording || clockBusy) return
+        clockBusy = true; clock = "Setting clock"; changed(this, null)
+        fun send(local: Boolean) {
+            val w = Clock.wall(now())
+            val target = (w + latency + 200 + 999) / 1000 * 1000
+            h.postDelayed({
+                ask(if (local) Clock.setLocal(target) else Clock.setDateTime(target)) { p ->
+                    if (p != null && p.size > 1 && p[1].toInt() == 0) checkClock(ref, now, true)
+                    else if (!local) send(true)
+                    else clockDone("Camera refused the new time", "$name: clock not set")
+                }
+            }, target - latency - w)
+        }
+        readClock(now, false, { _, _ -> send(false) }, { send(false) })
+    }
+
     private val opTimeout = Runnable { drop("Camera stopped answering") }
     private val discoverTimeout = Runnable { if (!ready) drop("Setup timed out") }
     private val keepAlive = object : Runnable {
@@ -73,8 +138,9 @@ class GoPro(
     }
 
     private fun close() {
-        listOf(opTimeout, discoverTimeout, keepAlive).forEach { h.removeCallbacks(it) }
+        listOf(opTimeout, discoverTimeout, keepAlive, noReply).forEach { h.removeCallbacks(it) }
         ready = false; busy = false; discovering = false
+        reply = null; clockBusy = false; clock = ""; clockTries = 0
         queue.clear(); asm.clear()
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
@@ -154,6 +220,10 @@ class GoPro(
                 }
             }
             changed(this, event)
+        } else if (id == CMD_R && reply?.first == p[0].toInt()) {
+            h.removeCallbacks(noReply)
+            val r = reply; reply = null
+            r?.second?.invoke(p)
         } else if (id == CMD_R && p.size > 1 && p[1].toInt() != 0) {
             say("Camera refused the command (busy or in a menu?)", "$name: command refused")
         }

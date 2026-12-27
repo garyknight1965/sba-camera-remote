@@ -71,7 +71,8 @@ class RideService : Service(), LocationListener {
     private lateinit var h: Handler
     private var wake: PowerManager.WakeLock? = null
     private var out: java.io.Writer? = null
-    private var clockOffset = 0L          // GPS time minus phone time, in ms
+    @Volatile private var gpsTime = false
+    @Volatile private var clockOffset = 0L          // GPS time minus phone time, in ms
     private var prev: Location? = null
     private var noteText = ""
 
@@ -84,7 +85,7 @@ class RideService : Service(), LocationListener {
     }
 
     private val tick = object : Runnable {
-        override fun run() { note(); h.postDelayed(this, 5000) }
+        override fun run() { note(); checkClocks(); h.postDelayed(this, 5000) }
     }
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -160,6 +161,22 @@ class RideService : Service(), LocationListener {
         note()
     }
 
+    // ---- clocks: GPS time once there has been a fix, else phone time
+    private fun now() = System.currentTimeMillis() + clockOffset
+    private fun checkClocks() {
+        if (gpsTime) cams.filter { it.ready && !it.recording && it.clock.isEmpty() && !it.clockBusy && it.clockTries < 3 }
+            .forEach { it.clockTries++; it.checkClock("GPS", ::now) }
+    }
+    fun setClocks() = h.post {
+        val live = cams.filter { it.ready }
+        message = when {
+            live.isEmpty() -> "Connect a camera first"
+            live.any { it.recording } -> "Stop recording before changing the clocks"
+            else -> { live.forEach { it.setClock(if (gpsTime) "GPS" else "phone", ::now) }
+                if (gpsTime) "" else "No GPS yet, so I used the phone's time" }
+        }
+    }
+
     // ---- GPS log: runs from the first REC until End ride, so a dropped camera link never stops it
     private fun startLog() {
         if (logging) return
@@ -167,6 +184,7 @@ class RideService : Service(), LocationListener {
         out = live(this).bufferedWriter()
         logging = true; logSince = SystemClock.elapsedRealtime(); points = 0; metres = 0.0; prev = null; message = ""
         fix?.let { if (age(it) < 5000) log(it) }
+        cams.filter { it.clock.startsWith("Clock ") }.forEach { event("${it.name}: ${it.clock}") }
         note()
     }
 
@@ -174,6 +192,7 @@ class RideService : Service(), LocationListener {
 
     override fun onLocationChanged(l: Location) {
         fix = l
+        gpsTime = true
         clockOffset = l.time - (System.currentTimeMillis() - age(l))
         if (logging) log(l)
     }
