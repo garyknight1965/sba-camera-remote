@@ -4,6 +4,69 @@ A phone app that starts and stops several action cameras at once over Bluetooth 
 
 One big, glove-friendly record button starts every connected camera together. Each camera's card shows its battery, free SD space and recording time. The app can also sync the cameras' clocks, so footage from different cameras lines up in the edit.
 
+There are two versions:
+
+| | Web app | Android app (test version) |
+|---|---|---|
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.3/SBA-Cam-GPS-0.3.apk) |
+| **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro and Insta360 X3, no DJI |
+| **Phone screen** | Has to stay on | Can be off |
+| **Records the phone's GPS** | No | Yes, as a GPX file |
+
+The [Android app](#android-app-sba-cam-gps) has its own section below. Everything else on this page is about the web app.
+
+---
+
+## Android app: SBA Cam GPS
+
+This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
+
+**This is a test version (0.3).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+
+### Install it
+
+You need Android 10 or newer.
+
+1. On your phone, download **[SBA-Cam-GPS-0.3.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.3/SBA-Cam-GPS-0.3.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
+3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
+4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
+
+**Updating from an older test version:** end your ride first so the GPX is saved, then uninstall the old version and install the new one. Android refuses to install one test version over another, because each is signed with a different key. You'll need to add your cameras again. GPX files already saved in Downloads stay on the phone.
+
+### Use it
+
+Close the web app, GoPro Quik and the Insta360 app first. Each camera only takes one Bluetooth controller at a time.
+
+1. Tap **+ Add camera** and choose your camera. The first time with a GoPro, put it in pairing mode: **Preferences → Connections → Connect Device → GoPro Quik App**.
+2. Before you ride, tap **Set camera clocks to GPS time** so the GoPro footage lines up in the edit. If the phone has no GPS fix yet, it uses the phone's own time.
+3. Tap **REC**. Every connected camera starts, and so does the GPS track. You can now lock the phone. **REC** and **End ride** are also in the notification.
+4. When you're finished, stop the cameras and tap **End ride and save GPX**. Ending the ride doesn't stop the cameras.
+
+With no cameras added, **REC** records GPS only.
+
+### What works
+
+| Camera | What works |
+|---|---|
+| GoPro HERO13 Black and HERO (4K) | Record/stop, battery, SD space, video time left, overheating warning, HiLight, clock check and set. Some readouts may be missing on the HERO |
+| GoPro HERO9–HERO12 | Should work the same way. Untested |
+| Insta360 X3 | Start/stop only. The X3 doesn't report back, so check its screen |
+| DJI Osmo, GoPro HERO8 and older | Not supported. Use the web app for DJI |
+
+### Your GPS files
+
+- GPS is recorded about once a second, from the first **REC** until you end the ride.
+- The GPX file is saved in **Downloads/SBA Cam** on the phone. It also marks when each camera started and stopped.
+- The app has no internet permission, so it can't upload anything. **Share last GPX** sends the file only where you choose. A GPX file shows where you started and finished, so trim it before you publish it if that's your home.
+- [`tools/gps_check.py`](https://github.com/garyknight1965/sba-camera-remote/blob/android-app/tools/gps_check.py) is a small Python script that compares the phone's track with a camera's GPX file.
+
+The code is on the [`android-app` branch](https://github.com/garyknight1965/sba-camera-remote/tree/android-app). GitHub builds the APK from it, and tests it with the screen off before each release.
+
+---
+
+# Web app
+
 **Open the app:** https://garyknight1965.github.io/sba-camera-remote/
 
 ---
@@ -17,7 +80,7 @@ One big, glove-friendly record button starts every connected camera together. Ea
 | GoPro HERO9–HERO12 | Should work (official Open GoPro support) | Same as HERO13. Untested |
 | DJI Osmo Action 4 / 5 Pro | Supported via DJI's published protocol (untested) | Record/stop, battery, SD space, recording time left, overheating warning. No HiLight or clock sync |
 | DJI Osmo Action 6 / Osmo 360 | Should work (same DJI protocol) | Same as Action 4 / 5 Pro. Untested |
-| Insta360 X3 | Experimental | Start/stop only, no status. Untested |
+| Insta360 X3 | Experimental | Start/stop only, no status. Untested here, use the [Android app](#android-app-sba-cam-gps) instead |
 | GoPro HERO8 and older | Not supported | Not covered by the Open GoPro Bluetooth API |
 
 ---
@@ -116,7 +179,7 @@ Clocks can't be changed while a camera is recording.
 | Cameras aren't remembered | Switch on the Chrome settings above, then add each camera once from the installed app (not a Claude or Drive link). |
 | "Bluetooth is blocked in this view" | You're opening the page inside another app. Open the GitHub address in Chrome instead. |
 | Clock sync "Could not set" a camera | The message in brackets shows the camera's error code. Some models don't accept time commands, and the GoPro Quik app can set their clock instead. |
-| X3 doesn't respond | Expected for now. The X3 support is experimental (see below). |
+| X3 doesn't respond | X3 support is experimental in the web app. Use the [Android app](#android-app-sba-cam-gps) instead. |
 
 The line at the bottom of the app shows the build number. Check it to make sure you're on the latest version.
 
@@ -139,7 +202,7 @@ The app is a single `index.html` in this repository. When it changes on the `mai
 
 | File | Purpose |
 |---|---|
-| `index.html` | The whole app: layout, styles and Bluetooth code |
+| `index.html` | The whole web app: layout, styles and Bluetooth code |
 | `manifest.webmanifest` | App name, colours and icons, for installing on the home screen |
 | `sw.js` | Lets the installed app open without a signal |
 | `icon-*.png` | App icons |
@@ -166,6 +229,6 @@ Then let us know how it went, either by [opening an issue](https://github.com/ga
 ## Known limitations
 
 - Android + Chrome only, because of Web Bluetooth.
-- The Insta360 X3 is experimental. A web app can't act as the X3's own Bluetooth remote, which is the one method confirmed to work with it. Reliable X3 control may need a native Android app or a small ESP32 handlebar button.
+- The Insta360 X3 is experimental. A web app can't act as the X3's own Bluetooth remote, which is the one method confirmed to work with it. The [Android app](#android-app-sba-cam-gps) can start and stop the X3.
 - No live preview or footage download. Those need Wi-Fi, which web apps can't control.
 - The HERO8 isn't supported by GoPro's Bluetooth API.
