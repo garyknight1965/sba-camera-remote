@@ -60,11 +60,11 @@ class MainActivity : Activity() {
         share = button("Share last GPX") { shareLast() }; col.put(share)
         box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; col.put(box, 0)
         clocks = button("Set camera clocks to GPS time") { withService { it.setClocks() } }; col.put(clocks, 14)
-        col.put(button("+ Add GoPro") { addCamera() }, 14)
+        col.put(button("+ Add camera") { addCamera() }, 14)
         battery = button("Let it run with the screen off") { openSettings() }; col.put(battery)
         col.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
-                "Without cameras, REC only records GPS. Close the web version, Quik and any other camera app first.\n\nTest version 0.2" }, 20)
+                "Without cameras, REC only records GPS. Close the web version, Quik and the Insta360 app first. The X3 can only be started and stopped.\n\nTest version 0.3" }, 20)
         askPermissions()
     }
 
@@ -126,18 +126,22 @@ class MainActivity : Activity() {
         val cb = object : ScanCallback() {
             override fun onScanResult(t: Int, r: ScanResult) {
                 if (found.any { it.first.address == r.device.address }) return
-                val n = r.scanRecord?.deviceName ?: r.device.name ?: "GoPro"
+                val ids = r.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
+                val raw = r.scanRecord?.deviceName ?: r.device.name ?: ""
+                val x3 = Insta.isName(raw) || GoPro.INSTA in ids
+                if (!x3 && GoPro.SERVICE !in ids && !raw.startsWith("GoPro")) return
+                val n = if (x3 && !Insta.isName(raw)) "Insta360 $raw".trim() else raw.ifEmpty { "GoPro" }
                 found.add(r.device to n); list.add(n)
             }
             override fun onScanFailed(e: Int) { RideService.message = "Bluetooth search failed ($e)" }
         }
         stopScan(); scan = cb
-        sc.startScan(listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(GoPro.SERVICE)).build()),
+        sc.startScan(null,
             ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
-        AlertDialog.Builder(this).setTitle("Looking for GoPros…")
+        AlertDialog.Builder(this).setTitle("Looking for cameras…")
             .setAdapter(list) { _, i -> val (d, n) = found[i]; withService { it.add(d, n) } }
             .setNegativeButton("Cancel", null).setOnDismissListener { stopScan() }.show()
-        Toast.makeText(this, "First time: on the GoPro go to Preferences > Connections > Connect Device > GoPro Quik App", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "First time with a GoPro: go to Preferences > Connections > Connect Device > GoPro Quik App", Toast.LENGTH_LONG).show()
     }
     private fun stopScan() { scan?.let { try { scanner()?.stopScan(it) } catch (_: Exception) {} }; scan = null }
 
@@ -153,7 +157,7 @@ class MainActivity : Activity() {
         val cams = s?.cams ?: emptyList<GoPro>()
         val live = cams.filter { it.ready }; val on = cams.count { it.recording }
         val log = s?.logging == true
-        rec.show(if (live.any { it.recording }) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC")
+        rec.show(if (s?.isRecording() == true) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC")
         rec.isEnabled = !(log && live.isEmpty())
         val look = "${on > 0}${log && live.isEmpty()}"
         if (look != recLook) { recLook = look; rec.background = shape(if (on > 0 || log && live.isEmpty()) Color.parseColor("#2B0B10") else red, if (on > 0) red else ink, 200, 8) }
@@ -167,7 +171,7 @@ class MainActivity : Activity() {
         gps.setTextColor(if (l != null && age!! <= 10) Color.parseColor("#4CD28A") else gold)
         end.visibility = if (log) View.VISIBLE else View.GONE
         share.visibility = if (RideService.lastFile != null && !log) View.VISIBLE else View.GONE
-        clocks.visibility = if (live.isEmpty()) View.GONE else View.VISIBLE
+        clocks.visibility = if (live.none { !it.insta }) View.GONE else View.VISIBLE
         msg.show(RideService.message)
         msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
         battery.visibility = if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
@@ -178,8 +182,9 @@ class MainActivity : Activity() {
     private fun camCard(c: GoPro, s: RideService) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = shape(card, line, 16); setPadding(dp(14), dp(12), dp(14), dp(14))
         put(text(20f, ink, true).apply { text = c.name }, 0)
-        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) "Recording" else if (c.recording) "Was recording · ${c.state}" else c.state }, 2)
-        if (c.ready) {
+        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta) "Start sent" else "Recording") else if (c.recording) "Was recording · ${c.state}" else c.state }, 2)
+        if (c.ready && c.insta) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen" }, 4)
+        if (c.ready && !c.insta) {
             val b = c.status[Status.BATTERY]; val g = c.status[Status.SPACE_KB]; val v = c.status[Status.VIDEO_LEFT]
             put(text(16f, ink).apply { text = "Battery ${b?.let { "$it%" } ?: "–"} · SD ${g?.let { "%.0f GB".format(it / 1048576.0) } ?: "–"} · ${v?.let { "${it / 3600}h ${it / 60 % 60}m left" } ?: "–"}" }, 6)
             if (c.clock.isNotEmpty()) put(text(16f, if (c.clock.startsWith("Clock matches")) Color.parseColor("#4CD28A") else gold).apply { text = c.clock }, 4)
@@ -187,7 +192,7 @@ class MainActivity : Activity() {
         }
         val row = LinearLayout(this@MainActivity)
         fun b(t: String, f: () -> Unit) = row.addView(button(t) { f() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        if (c.ready) { b(if (c.recording) "Stop" else "Record") { s.one(c) }; if (c.recording) b("HiLight") { s.hilight(c) }; b("Disconnect") { s.disconnect(c) } }
+        if (c.ready) { b(if (c.recording) "Stop" else "Record") { s.one(c) }; if (c.recording && !c.insta) b("HiLight") { s.hilight(c) }; b("Disconnect") { s.disconnect(c) } }
         else { b("Reconnect") { s.reconnect(c) }; b("Forget") { s.forget(c) } }
         put(row, 10)
     }

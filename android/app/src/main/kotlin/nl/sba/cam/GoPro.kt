@@ -2,13 +2,14 @@ package nl.sba.cam
 
 import android.annotation.SuppressLint
 import android.bluetooth.*
+import android.bluetooth.le.*
 import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
 import java.util.UUID
 
-/** One GoPro over Bluetooth LE. Everything here runs on the service's own thread. */
+/** One camera over Bluetooth LE: a GoPro, or an Insta360 X3 (start and stop only). Everything here runs on the service's own thread. */
 @SuppressLint("MissingPermission")
 class GoPro(
     private val ctx: Context,
@@ -20,6 +21,9 @@ class GoPro(
     companion object {
         private fun u(n: String) = UUID.fromString("b5f900$n-aa8d-11e3-9046-0002a5d5c51b")
         val SERVICE: UUID = UUID.fromString("0000fea6-0000-1000-8000-00805f9b34fb")
+        val INSTA: UUID = UUID.fromString("0000be80-0000-1000-8000-00805f9b34fb")
+        private val INSTA_W = UUID.fromString("0000be81-0000-1000-8000-00805f9b34fb")
+        private val INSTA_N = UUID.fromString("0000be82-0000-1000-8000-00805f9b34fb")
         private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private val CMD = u("72"); private val CMD_R = u("73")
         private val SET = u("74"); private val SET_R = u("75")
@@ -32,6 +36,10 @@ class GoPro(
     @Volatile var recSince = 0L; private set
     val status = java.util.concurrent.ConcurrentHashMap<Int, Long>()
 
+    /** The X3 has no pairing and doesn't report whether it is recording. */
+    val insta = Insta.isName(name)
+    private var link = device
+    private var scan: ScanCallback? = null
     private var gatt: BluetoothGatt? = null
     private var wanted = false
     private var auto = false
@@ -126,8 +134,32 @@ class GoPro(
         close()
         if (!wanted) return
         say(if (auto) "Waiting for camera" else "Connecting")
+        if (insta && auto) return waitForInsta()
+        openLink()
+    }
+
+    private fun scanner() = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
+
+    /** Unpaired cameras can't be waited for by address alone, so listen for the X3. Works with the screen off. */
+    private fun waitForInsta() {
+        val cb = object : ScanCallback() {
+            override fun onScanResult(t: Int, r: ScanResult) { h.post {
+                if (scan === this && wanted && gatt == null) { stopScan(); link = r.device; say("Connecting"); openLink() }
+            } }
+            override fun onScanFailed(e: Int) { h.post { if (scan === this) drop("Bluetooth search failed ($e)") } }
+        }
+        try {
+            val sc = scanner() ?: return drop("Bluetooth is off")
+            scan = cb
+            sc.startScan(listOf(ScanFilter.Builder().setDeviceAddress(device.address).build(), ScanFilter.Builder().setDeviceName(name).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), cb)
+        } catch (e: SecurityException) { scan = null; say("Bluetooth not allowed") }
+    }
+    private fun stopScan() { val s = scan ?: return; scan = null; try { scanner()?.stopScan(s) } catch (_: Exception) {} }
+
+    private fun openLink() {
         gatt = try {
-            device.connectGatt(ctx, auto, cb, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, h)
+            link.connectGatt(ctx, auto && !insta, cb, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, h)
         } catch (e: SecurityException) { say("Bluetooth not allowed"); null }
     }
 
@@ -140,6 +172,7 @@ class GoPro(
     private fun close() {
         listOf(opTimeout, discoverTimeout, keepAlive, noReply).forEach { h.removeCallbacks(it) }
         ready = false; busy = false; discovering = false
+        stopScan()
         reply = null; clockBusy = false; clock = ""; clockTries = 0
         queue.clear(); asm.clear()
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
@@ -150,14 +183,15 @@ class GoPro(
         val was = ready
         close()
         say(why, if (was) "$name: Bluetooth lost" else null)
-        if (wanted) { auto = device.bondState == BluetoothDevice.BOND_BONDED; h.postDelayed({ if (wanted && gatt == null) open() }, 2000) }
+        if (wanted) { auto = insta || device.bondState == BluetoothDevice.BOND_BONDED
+            h.postDelayed({ if (wanted && gatt == null && scan == null) open() }, if (insta) 8000 else 2000) }
     }
 
     private fun say(s: String, event: String? = null) { state = s; changed(this, event) }
 
     fun bondChanged(bond: Int) {
         val g = gatt ?: return
-        if (ready || discovering) return
+        if (insta || ready || discovering) return
         if (bond == BluetoothDevice.BOND_BONDED) discover(g)
         else if (bond == BluetoothDevice.BOND_NONE) { wanted = false; close(); say("Pairing failed. Put the camera in pairing mode and tap Reconnect") }
     }
@@ -173,27 +207,30 @@ class GoPro(
         override fun onConnectionStateChange(g: BluetoothGatt, st: Int, s: Int) {
             if (g !== gatt) return
             if (s == BluetoothProfile.STATE_CONNECTED) {
-                if (device.bondState == BluetoothDevice.BOND_BONDED) discover(g)
+                if (insta || device.bondState == BluetoothDevice.BOND_BONDED) discover(g)
                 else { say("Pairing: accept the request on the phone"); device.createBond() }
             } else if (s == BluetoothProfile.STATE_DISCONNECTED) drop(if (st == 0) "Camera off or out of range" else "Connection dropped ($st)")
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, st: Int) {
             if (g !== gatt) return
-            if (g.getService(SERVICE) == null) return drop("Control service not found")
-            for (c in listOf(CMD_R, SET_R, QUERY_R)) enqueue { gg -> notify(gg, c) }
-            write(QUERY, byteArrayOf(0x53) + Status.ALL.map { it.toByte() }.toByteArray())
+            if (g.getService(if (insta) INSTA else SERVICE) == null) return drop("Control service not found")
+            if (insta) enqueue { gg -> if (!notify(gg, INSTA_N)) skip(); true }   // optional on the X3
+            else {
+                for (c in listOf(CMD_R, SET_R, QUERY_R)) enqueue { gg -> notify(gg, c) }
+                write(QUERY, byteArrayOf(0x53) + Status.ALL.map { it.toByte() }.toByteArray())
+            }
             enqueue {
                 h.removeCallbacks(discoverTimeout)
                 ready = true; discovering = false
                 say("Ready", "$name: connected")
-                h.post { busy = false; h.removeCallbacks(opTimeout); next() }
-                h.postDelayed(keepAlive, 3000)
+                skip()
+                if (!insta) h.postDelayed(keepAlive, 3000)
                 true
             }
         }
 
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = done(g, st)
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = done(g, if (insta) 0 else st)
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = done(g, st)
 
         @Deprecated("Used by Android 12 and older")
@@ -205,7 +242,7 @@ class GoPro(
     }
 
     private fun incoming(g: BluetoothGatt, id: UUID, v: ByteArray) {
-        if (g !== gatt) return
+        if (g !== gatt || insta) return
         val p = asm.getOrPut(id) { Assembler() }.add(v) ?: return
         if (id == QUERY_R) {
             val s = Status.parse(p) ?: return
@@ -240,6 +277,8 @@ class GoPro(
         val ok = try { op(g) } catch (_: SecurityException) { false }
         if (!ok) h.post { if (g === gatt) drop("Bluetooth error") }
     }
+    /** For steps that get no answer from Bluetooth. */
+    private fun skip() { val g = gatt; h.post { if (g === gatt) { h.removeCallbacks(opTimeout); busy = false; next() } } }
     private fun done(g: BluetoothGatt, st: Int) {
         if (g !== gatt) return
         h.removeCallbacks(opTimeout)
@@ -249,7 +288,7 @@ class GoPro(
 
     @Suppress("DEPRECATION")
     private fun notify(g: BluetoothGatt, id: UUID): Boolean {
-        val c = g.getService(SERVICE)?.getCharacteristic(id) ?: return false
+        val c = g.getService(if (insta) INSTA else SERVICE)?.getCharacteristic(id) ?: return false
         if (!g.setCharacteristicNotification(c, true)) return false
         val d = c.getDescriptor(CCCD) ?: return false
         val on = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -259,14 +298,25 @@ class GoPro(
 
     @Suppress("DEPRECATION")
     private fun write(id: UUID, payload: ByteArray) = enqueue { g ->
-        val c = g.getService(SERVICE)?.getCharacteristic(id) ?: return@enqueue false
-        val v = byteArrayOf(payload.size.toByte()) + payload
+        val c = g.getService(if (insta) INSTA else SERVICE)?.getCharacteristic(id) ?: return@enqueue false
+        val v = if (insta) payload else byteArrayOf(payload.size.toByte()) + payload
         val type = if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(c, v, type) == BluetoothStatusCodes.SUCCESS
         else { c.writeType = type; c.value = v; g.writeCharacteristic(c) }
     }
 
-    fun shutter(on: Boolean) { if (ready) write(CMD, byteArrayOf(0x01, 0x01, if (on) 1 else 0)) }
-    fun hilight() { if (ready) write(CMD, byteArrayOf(0x18)) }
+    fun shutter(on: Boolean) {
+        if (!ready) return
+        if (insta) {
+            write(INSTA_W, Insta.shutter(on))
+            enqueue {   // only reached when the camera took the command
+                recording = on
+                if (on) recSince = SystemClock.elapsedRealtime()
+                changed(this, "$name: ${if (on) "start" else "stop"} command sent")
+                skip(); true
+            }
+        } else write(CMD, byteArrayOf(0x01, 0x01, if (on) 1 else 0)) 
+    }
+    fun hilight() { if (ready && !insta) write(CMD, byteArrayOf(0x18)) }
 }

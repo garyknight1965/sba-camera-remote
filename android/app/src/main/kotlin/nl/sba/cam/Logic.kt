@@ -36,6 +36,12 @@ class Assembler {
     }
 }
 
+/** Insta360 X3: unofficial commands worked out by hobbyists. Byte 7 is the message: 4 starts video, 5 stops it. */
+object Insta {
+    fun isName(n: String) = n.startsWith("X3") || n.startsWith("Insta360")
+    fun shutter(on: Boolean) = byteArrayOf(0x10, 0, 0, 0, 0x04, 0, 0, if (on) 4 else 5, 0, 0x02, 0x01, 0, 0, 0x80.toByte(), 0, 0)
+}
+
 object Status {
     const val HOT = 6
     const val ENCODING = 10

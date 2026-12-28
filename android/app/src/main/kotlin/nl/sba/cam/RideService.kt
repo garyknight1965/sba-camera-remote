@@ -149,10 +149,16 @@ class RideService : Service(), LocationListener {
         }
     }
 
+    /** GoPros say whether they record. The X3 doesn't, so it only counts when no GoPro is connected. */
+    fun isRecording(): Boolean {
+        val live = cams.filter { it.ready }
+        return (live.filter { !it.insta }.ifEmpty { live }).any { it.recording }
+    }
+
     /** The big button: all cameras together. Without cameras it only starts the GPS log. */
     fun toggle() = h.post {
         val live = cams.filter { it.ready }
-        val rec = live.any { it.recording }
+        val rec = isRecording()
         if (!logging) startLog()
         event(if (rec) "STOP pressed" else "REC pressed")
         live.forEach { if (it.recording == rec) it.shutter(!rec) }
@@ -164,13 +170,13 @@ class RideService : Service(), LocationListener {
     // ---- clocks: GPS time once there has been a fix, else phone time
     private fun now() = System.currentTimeMillis() + clockOffset
     private fun checkClocks() {
-        if (gpsTime) cams.filter { it.ready && !it.recording && it.clock.isEmpty() && !it.clockBusy && it.clockTries < 3 }
+        if (gpsTime) cams.filter { it.ready && !it.insta && !it.recording && it.clock.isEmpty() && !it.clockBusy && it.clockTries < 3 }
             .forEach { it.clockTries++; it.checkClock("GPS", ::now) }
     }
     fun setClocks() = h.post {
-        val live = cams.filter { it.ready }
+        val live = cams.filter { it.ready && !it.insta }
         message = when {
-            live.isEmpty() -> "Connect a camera first"
+            live.isEmpty() -> "Connect a GoPro first"
             live.any { it.recording } -> "Stop recording before changing the clocks"
             else -> { live.forEach { it.setClock(if (gpsTime) "GPS" else "phone", ::now) }
                 if (gpsTime) "" else "No GPS yet, so I used the phone's time" }
@@ -233,7 +239,7 @@ class RideService : Service(), LocationListener {
     private fun build(text: String): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         fun act(a: String, n: Int) = PendingIntent.getService(this, n, Intent(this, RideService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)
-        val rec = cams.any { it.recording }
+        val rec = isRecording()
         return Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_note)
             .setContentTitle(if (logging) "SBA Cam is recording GPS" else "SBA Cam is ready").setContentText(text)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)

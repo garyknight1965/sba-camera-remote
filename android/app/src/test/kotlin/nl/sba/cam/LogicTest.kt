@@ -34,6 +34,12 @@ class LogicTest {
         assertNull(Clock.parse(b(0x0E, 2)))
     }
 
+    @Test fun x3CommandsMatchTheWebApp() {
+        assertArrayEquals(b(0x10, 0, 0, 0, 4, 0, 0, 4, 0, 2, 1, 0, 0, 0x80, 0, 0), Insta.shutter(true))
+        assertArrayEquals(b(0x10, 0, 0, 0, 4, 0, 0, 5, 0, 2, 1, 0, 0, 0x80, 0, 0), Insta.shutter(false))
+        assertTrue(Insta.isName("X3 ABC123")); assertFalse(Insta.isName("GoPro 1234"))
+    }
+
     @Test fun clockWords() {
         assertEquals("Clock matches GPS", Clock.describe(-300, "GPS"))
         assertEquals("Clock 7.2 s behind GPS", Clock.describe(-7200, "GPS"))
