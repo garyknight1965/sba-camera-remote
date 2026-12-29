@@ -25,6 +25,9 @@ adb shell dumpsys battery unplug
 for i in $(seq 1 60); do adb emu geo fix $(awk "BEGIN{printf \"%.5f\", 5.91+$i*0.0003}") 51.9800 >/dev/null; sleep 1; done
 adb shell dumpsys activity services $P | grep -E "isForeground|types=" | head -3
 adb shell dumpsys power | grep -E "mWakefulness=" | head -1
+echo "--- location while the screen is off"; adb shell dumpsys location | grep -iE "nl.sba|power|gps provider|last location|enabled|started|battery|throttl" | head -40 || true
+adb logcat -d -v time | grep -iE "gnss|LocationManager|DeviceIdle|BatterySaver|nl.sba|PowerManagerService" | tail -40 || true
+echo "---"
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3
 adb exec-out screencap -p > shots/3-after-screen-off.png
 tap f2c14e "End ride and save"; sleep 2; adb exec-out screencap -p > shots/3b-dialog.png; tap f2c14e:right "End ride"
