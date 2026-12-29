@@ -3,9 +3,14 @@
 set -e
 P=nl.sba.cam
 mkdir -p shots
+adb shell settings put global hide_error_dialogs 1   # the emulator's own "isn't responding" pop-ups; our crashes are checked in the log
 tap() { # colour, name: finds the button by its colour on a screenshot
-  adb exec-out screencap -p > shots/now.png
-  XY=$(python3 tools/find_colour.py shots/now.png "$1") || { echo "button not found: $2"; cp shots/now.png shots/fail.png; adb logcat -d | grep -E "nl.sba|FATAL" | tail -40; exit 1; }
+  for n in 1 2 3 4 5 6; do   # a slow emulator needs a moment
+    adb exec-out screencap -p > shots/now.png
+    XY=$(python3 tools/find_colour.py shots/now.png "$1") && break || XY=""
+    sleep 5
+  done
+  [ -n "$XY" ] || { adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" || true; echo "button not found: $2"; cp shots/now.png shots/fail.png; adb logcat -d | grep -E "nl.sba|FATAL" | tail -40; exit 1; }
   echo "tap $2 at $XY"; adb shell input tap $XY
 }
 # a new version must install over an old one: fails if the signing key ever changes
@@ -64,7 +69,7 @@ taptext "Close app"; want "after Close app" 0
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null
 want "opened again after Close app" 1
 rm -f shots/now.png
-adb logcat -d | grep -A15 "FATAL EXCEPTION" && exit 1 || true
+adb logcat -d | grep -A15 "FATAL EXCEPTION\|ANR in nl.sba.cam" && exit 1 || true
 python3 - <<'PY'
 import glob, xml.etree.ElementTree as E, datetime as D
 f = glob.glob("shots/*.gpx"); assert len(f) == 1, f
