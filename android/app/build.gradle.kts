@@ -9,8 +9,14 @@ android {
         applicationId = "nl.sba.cam"
         minSdk = 29
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
+    }
+    buildFeatures { buildConfig = true }
+    // One lasting key, so a new version installs over the old one. GitHub fetches it; see .github/workflows/android.yml
+    val key = System.getenv("SBA_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    if (key != null) signingConfigs.getByName("debug") {
+        storeFile = key; storePassword = System.getenv("SBA_KEYPASS"); keyAlias = "sba"; keyPassword = System.getenv("SBA_KEYPASS")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

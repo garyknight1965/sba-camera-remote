@@ -1,0 +1,85 @@
+package nl.sba.cam
+
+/** What the warnings need to know about one camera. */
+class Cam(val id: String, val name: String, val insta: Boolean, val ready: Boolean, val recording: Boolean,
+    val battery: Long? = null, val secondsLeft: Long? = null, val hot: Boolean = false, val usedMs: Long = 0)
+
+/** Decides what to say in the headset. No Android in here, so it can be tested. Times are in ms and only ever go up. */
+class Watch {
+    private class Mem {
+        var wasRec = false; var lost = 0L; var lostTold = false
+        var askedOn = 0L; var askedOff = 0L
+        var battery = 100; var left = Long.MAX_VALUE; var hot = false; var used = 0L
+    }
+    private val mem = HashMap<String, Mem>()
+    private var gpsTold = false
+    private var rideStart = 0L; private var lastFast = 0L; private var rideTold = false
+    private var lastMove = 0L; private var lastRec = 0L; private var recStart = 0L; private var parkTold = false
+
+    fun asked(id: String, on: Boolean, t: Long) { val m = mem.getOrPut(id) { Mem() }; if (on) { m.askedOn = t; m.askedOff = 0 } else { m.askedOff = t; m.askedOn = 0 } }
+    fun forget(id: String) { mem.remove(id) }
+
+    /**
+     * speed in m/s, null when there is no fresh position. gpsAge = ms since the last position while logging, null when not logging.
+     * usedLimit = minutes of filming before the X3 reminder, 0 for never.
+     */
+    fun check(t: Long, cams: List<Cam>, speed: Float?, gpsAge: Long?, usedLimit: Int, forgot: Boolean): List<String> {
+        val say = ArrayList<String>()
+        for (c in cams) {
+            val m = mem.getOrPut(c.id) { Mem() }
+            if (c.ready) {
+                if (m.lostTold) say += if (c.insta) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
+                m.lost = 0; m.lostTold = false
+                if (m.wasRec && !c.recording && !(m.askedOff > 0 && t - m.askedOff < 15_000)) say += "${c.name} stopped recording"
+                if (c.recording) m.askedOn = 0
+                else if (m.askedOn > 0 && t - m.askedOn >= 8000) { m.askedOn = 0; say += "${c.name} did not start recording" }
+                m.wasRec = c.recording
+                c.battery?.let { b ->
+                    if (b > 30) m.battery = 100
+                    val step = if (b <= 10) 10 else if (b <= 20) 20 else 100
+                    if (b > 0 && step < m.battery) { m.battery = step; say += "${c.name} battery $b percent" }
+                }
+                if (c.recording) c.secondsLeft?.let { s ->
+                    val min = s / 60
+                    if (min > 40) m.left = Long.MAX_VALUE
+                    val step = if (min <= 10) 10L else if (min <= 30) 30L else Long.MAX_VALUE
+                    if (step < m.left) { m.left = step; say += "${c.name} card is nearly full. About $min minutes left" }
+                }
+                if (c.hot && !m.hot) say += "${c.name} is running hot"
+                m.hot = c.hot
+            } else if (m.wasRec) {
+                if (m.lost == 0L) m.lost = t
+                else if (!m.lostTold && t - m.lost >= 20_000) { m.lostTold = true; say += "Lost connection to ${c.name}. Check its battery" }
+            }
+            if (c.insta) {
+                val used = c.usedMs / 60_000
+                if (usedLimit == 0 || used < usedLimit) m.used = usedLimit.toLong()
+                else if (used >= m.used) { m.used = used + 15; say += "Check the ${c.name} battery. It has filmed for $used minutes" }
+            }
+        }
+
+        if (gpsAge == null) gpsTold = false
+        else if (gpsAge > 60_000 && !gpsTold) { gpsTold = true; say += "GPS lost" }
+        else if (gpsAge < 10_000 && gpsTold) { gpsTold = false; say += "GPS is back" }
+
+        val rec = cams.any { it.recording }
+        if (rec) { if (recStart == 0L) recStart = t; lastRec = t; rideTold = false } else recStart = 0
+        if (lastMove == 0L) lastMove = t
+        if (speed != null) {
+            if (speed > 2f) { lastMove = t; parkTold = false }
+            if (speed > 7f) {
+                if (rideStart == 0L || t - lastFast > 120_000) rideStart = t
+                if (t - lastFast > 300_000) rideTold = false
+                lastFast = t
+                if (forgot && !rec && !rideTold && cams.isNotEmpty() && t - rideStart >= 120_000 && (lastRec == 0L || t - lastRec >= 120_000)) {
+                    rideTold = true
+                    say += if (cams.any { it.ready }) "You're riding and no camera is recording" else "You're riding and no cameras are connected"
+                }
+            }
+            if (forgot && !parkTold && cams.any { it.ready && it.recording } && t - maxOf(lastMove, recStart) >= 600_000) {
+                parkTold = true; say += "You've been stopped for 10 minutes and a camera is still recording"
+            }
+        }
+        return say
+    }
+}

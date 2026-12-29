@@ -4,6 +4,7 @@ on:
     branches: [android-app]
 permissions:
   contents: write
+concurrency: android-app
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,6 +14,29 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: 8.9 }
+      # The signing key lives in a draft release, which only people with write access to this repo can see.
+      # It is made once. If it can't be read the build stops, because a new key would block updates again.
+      - name: Signing key
+        env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}" }
+        run: |
+          set -euo pipefail
+          D=$RUNNER_TEMP/key; mkdir -p "$D"
+          gh api --paginate "repos/$R/releases?per_page=100" --jq '.[] | select(.draft and .name == "Signing key - keep this") | .id' > "$D/ids"
+          if [ ! -s "$D/ids" ]; then
+            openssl rand -hex 24 > "$D/sba.pass"
+            keytool -genkeypair -keystore "$D/sba.p12" -storetype PKCS12 -storepass:file "$D/sba.pass" -alias sba -keyalg RSA -keysize 2048 -validity 11000 -dname "CN=SBA Cam"
+            gh release create signing-key "$D/sba.p12" "$D/sba.pass" -R "$R" --draft --title "Signing key - keep this" --notes "Signs SBA Cam GPS, so new versions install over old ones. Don't publish or delete this draft."
+          else
+            ID=$(head -1 "$D/ids")
+            for F in sba.p12 sba.pass; do
+              A=$(gh api "repos/$R/releases/$ID/assets" --jq ".[] | select(.name == \"$F\") | .id")
+              gh api -H "Accept: application/octet-stream" "repos/$R/releases/assets/$A" > "$D/$F"
+            done
+          fi
+          echo "::add-mask::$(cat "$D/sba.pass")"
+          echo "SBA_KEYSTORE=$D/sba.p12" >> "$GITHUB_ENV"
+          echo "SBA_KEYPASS=$(cat "$D/sba.pass")" >> "$GITHUB_ENV"
+          keytool -list -keystore "$D/sba.p12" -storepass:file "$D/sba.pass" -alias sba | grep -i fingerprint
       - run: gradle -p android testDebugUnitTest assembleDebug --console=plain
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk app.apk
       - uses: actions/upload-artifact@v4
@@ -33,6 +57,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          profile: pixel_6
           script: bash tools/emulator_test.sh
       - if: always()
         uses: actions/upload-artifact@v4
@@ -47,5 +72,5 @@ jobs:
       - run: |
           V=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
           mv app.apk SBA-Cam-GPS-$V.apk
-          gh release create "android-v$V" "SBA-Cam-GPS-$V.apk" --prerelease --target "$GITHUB_SHA" --title "SBA Cam GPS $V (test)" --notes "Test version. Android 10 or newer." || gh release upload "android-v$V" "SBA-Cam-GPS-$V.apk" --clobber
+          gh release create "android-v$V" "SBA-Cam-GPS-$V.apk" --prerelease --target "$GITHUB_SHA" --title "SBA Cam GPS $V (test)" --notes "Test version. Android 10 or newer. Coming from 0.3 or older: uninstall that one first, just this once." || gh release upload "android-v$V" "SBA-Cam-GPS-$V.apk" --clobber
         env: { GH_TOKEN: "${{ github.token }}" }

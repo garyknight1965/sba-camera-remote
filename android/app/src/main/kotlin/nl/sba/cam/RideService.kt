@@ -23,6 +23,11 @@ class RideService : Service(), LocationListener {
     companion object {
         const val TOGGLE = "nl.sba.cam.TOGGLE"
         const val END = "nl.sba.cam.END"
+        const val MARK = "nl.sba.cam.MARK"
+        fun settings(c: Context): SharedPreferences = c.getSharedPreferences("settings", MODE_PRIVATE)
+        private fun labels(c: Context) = c.getSharedPreferences("labels", MODE_PRIVATE)
+        private fun logFile(c: Context) = File(c.filesDir, "cameras.log")
+        fun cameraLog(c: Context): String = try { logFile(c).readText() } catch (_: Exception) { "" }
         private const val CHANNEL = "ride"
         @Volatile var me: RideService? = null
         @Volatile var lastFile: Uri? = null
@@ -75,6 +80,10 @@ class RideService : Service(), LocationListener {
     @Volatile private var clockOffset = 0L          // GPS time minus phone time, in ms
     private var prev: Location? = null
     private var noteText = ""
+    private val watch = Watch()
+    private var speaker: Speaker? = null
+    private var lastTick = 0L
+    @Volatile var marks = 0; private set
 
     private val bondWatch = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -85,7 +94,7 @@ class RideService : Service(), LocationListener {
     }
 
     private val tick = object : Runnable {
-        override fun run() { note(); checkClocks(); h.postDelayed(this, 5000) }
+        override fun run() { note(); checkClocks(); countX3(); warn(); h.postDelayed(this, 5000) }
     }
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -110,12 +119,12 @@ class RideService : Service(), LocationListener {
         val f = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondWatch, f, null, h, RECEIVER_EXPORTED)
         else registerReceiver(bondWatch, f, null, h)
-        h.post { restore() }
+        h.post { if (settings(this).getBoolean("speak", true)) speaker = Speaker(this); restore() }
         h.post(tick)
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
-        when (i?.action) { TOGGLE -> toggle(); END -> end() }
+        when (i?.action) { TOGGLE -> toggle(); MARK -> mark(); END -> end() }
         return START_NOT_STICKY
     }
 
@@ -127,25 +136,99 @@ class RideService : Service(), LocationListener {
         val a = adapter() ?: return
         if (!canBluetooth(this)) return
         for ((addr, name) in prefs().all) if (cams.none { it.device.address == addr })
-            cams.add(GoPro(this, a.getRemoteDevice(addr), name.toString(), h, ::changed).also { it.connect(true) })
+            cams.add(camera(a.getRemoteDevice(addr), name.toString()).also { it.connect(true) })
+    }
+
+    private fun camera(d: BluetoothDevice, name: String) = GoPro(this, d, name, h, ::changed, ::trace)
+        .also { it.label = labels(this).getString(d.address, null) ?: name }
+    fun rename(c: GoPro, to: String) = h.post {
+        c.label = to.ifBlank { c.name }
+        labels(this).edit().putString(c.device.address, c.label).apply()
+    }
+    fun pairAgain(c: GoPro) = h.post { c.pairAgain() }
+
+    /** Small diary of what each camera connection did, to find out why one dropped or lost its pairing. */
+    private fun trace(text: String) {
+        try {
+            val f = logFile(this)
+            if (f.length() > 200_000) f.writeText(f.readText().takeLast(100_000))
+            f.appendText(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()) + "  " + text + "\n")
+        } catch (_: Exception) {}
+    }
+
+    // ---- warnings
+    private fun warn() {
+        val t = SystemClock.elapsedRealtime()
+        val s = settings(this)
+        val l = fix?.takeIf { age(it) < 10_000 }
+        val gps = if (logging) minOf(fix?.let { age(it) } ?: Long.MAX_VALUE, t - logSince) else null
+        val list = cams.map { Cam(it.device.address, it.label, it.insta, it.ready, it.recording, it.status[Status.BATTERY],
+            it.status[Status.VIDEO_LEFT], it.status[Status.HOT] == 1L, if (it.insta) used(it) else 0) }
+        watch.check(t, list, l?.let { if (it.hasSpeed()) it.speed else null }, gps, s.getInt("x3limit", 45), s.getBoolean("forgot", true))
+            .forEach { warning(it) }
+    }
+    private fun warning(text: String) {
+        message = SimpleDateFormat("HH:mm", Locale.US).format(Date()) + "  " + text
+        trace("Warning: $text")
+        if (settings(this).getBoolean("speak", true)) speaker?.say(text)
+        speaker?.problem?.takeIf { it.isNotEmpty() }?.let { message += "\n$it" }
+        getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 100, 200), -1))
+    }
+    fun setSpeak(on: Boolean) = h.post {
+        if (on && speaker == null) speaker = Speaker(this)
+        if (!on) { speaker?.close(); speaker = null }
+    }
+    fun testVoice() = h.post {
+        val s = speaker ?: Speaker(this).also { speaker = it }
+        s.say("SBA Cam here. This is how warnings sound. Ride more, worry less")
+        h.postDelayed({ if (s.problem.isNotEmpty()) message = s.problem }, 3000)
+    }
+
+    /** The X3 never says how full its battery is, so count how long it films on it. A night off counts as charged. */
+    private fun used(c: GoPro) = settings(this).getLong("used" + c.device.address, 0)
+    fun usedMinutes(c: GoPro) = used(c) / 60_000
+    fun newBattery(c: GoPro) = h.post { settings(this).edit().putLong("used" + c.device.address, 0).apply(); warn() }
+    private fun countX3() {
+        val t = SystemClock.elapsedRealtime()
+        val step = if (lastTick == 0L) 0 else t - lastTick
+        lastTick = t
+        for (c in cams) if (c.insta && c.ready && c.recording) {
+            val s = settings(this); val k = c.device.address; val now = System.currentTimeMillis()
+            val before = if (now - s.getLong("filmed$k", now) > 6 * 3600_000L) 0 else used(c)
+            s.edit().putLong("used$k", before + step).putLong("filmed$k", now).apply()
+        }
+    }
+
+    /** "Good bit": tags the moment in every GoPro that is recording, and on the map. */
+    fun mark() = h.post {
+        if (!logging) { message = "Press REC first, then you can mark good bits"; return@post }
+        val tagged = cams.filter { it.ready && it.recording && it.gopro }
+        tagged.forEach { it.hilight() }
+        marks++
+        event("GOOD BIT $marks" + if (tagged.isEmpty()) "" else " (${tagged.joinToString { it.label }})")
+        message = "Good bit $marks marked"
+        if (settings(this).getBoolean("speak", true)) speaker?.say("Marked")
+        getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createOneShot(250, -1))
     }
 
     fun add(d: BluetoothDevice, name: String) = h.post {
         prefs().edit().putString(d.address, name).apply()
-        val c = cams.find { it.device.address == d.address } ?: GoPro(this, d, name, h, ::changed).also { cams.add(it) }
+        val c = cams.find { it.device.address == d.address } ?: camera(d, name).also { cams.add(it) }
         c.connect(false)
     }
-    fun forget(c: GoPro) = h.post { prefs().edit().remove(c.device.address).apply(); c.disconnect(); cams.remove(c) }
+    fun forget(c: GoPro) = h.post { prefs().edit().remove(c.device.address).apply(); c.disconnect(); cams.remove(c); watch.forget(c.device.address) }
     fun reconnect(c: GoPro) = h.post { c.connect(false) }
     fun disconnect(c: GoPro) = h.post { c.disconnect() }
-    fun one(c: GoPro) = h.post { if (!c.recording) startLog(); c.shutter(!c.recording) }
-    fun hilight(c: GoPro) = h.post { c.hilight(); event("${c.name}: HiLight") }
+    fun one(c: GoPro) = h.post { if (!c.recording) startLog(); shutter(c, !c.recording) }
+    private fun shutter(c: GoPro, on: Boolean) { watch.asked(c.device.address, on, SystemClock.elapsedRealtime()); c.shutter(on) }
+    fun hilight(c: GoPro) = h.post { c.hilight(); event("${c.label}: HiLight") }
 
     private fun changed(c: GoPro, e: String?) {
         if (e != null) {
             if (c.recording && e.endsWith("started")) startLog()   // also when REC is pressed on the camera itself
             event(e)
             note()
+            if (me != null) warn()
         }
     }
 
@@ -161,7 +244,8 @@ class RideService : Service(), LocationListener {
         val rec = isRecording()
         if (!logging) startLog()
         event(if (rec) "STOP pressed" else "REC pressed")
-        live.forEach { if (it.recording == rec) it.shutter(!rec) }
+        // the X3 can't say whether it records (a new battery, say), so it always gets the command
+        live.forEach { if (it.recording == rec || it.insta) shutter(it, !rec) }
         getSystemService(Vibrator::class.java)?.vibrate(
             if (rec) VibrationEffect.createWaveform(longArrayOf(0, 60, 60, 60), -1) else VibrationEffect.createOneShot(120, -1))
         note()
@@ -170,11 +254,11 @@ class RideService : Service(), LocationListener {
     // ---- clocks: GPS time once there has been a fix, else phone time
     private fun now() = System.currentTimeMillis() + clockOffset
     private fun checkClocks() {
-        if (gpsTime) cams.filter { it.ready && !it.insta && !it.recording && it.clock.isEmpty() && !it.clockBusy && it.clockTries < 3 }
+        if (gpsTime) cams.filter { it.ready && it.gopro && !it.recording && it.clock.isEmpty() && !it.clockBusy && it.clockTries < 3 }
             .forEach { it.clockTries++; it.checkClock("GPS", ::now) }
     }
     fun setClocks() = h.post {
-        val live = cams.filter { it.ready && !it.insta }
+        val live = cams.filter { it.ready && it.gopro }
         message = when {
             live.isEmpty() -> "Connect a GoPro first"
             live.any { it.recording } -> "Stop recording before changing the clocks"
@@ -188,9 +272,9 @@ class RideService : Service(), LocationListener {
         if (logging) return
         if (live(this).exists() && !export(this)) if (live(this).exists()) return
         out = live(this).bufferedWriter()
-        logging = true; logSince = SystemClock.elapsedRealtime(); points = 0; metres = 0.0; prev = null; message = ""
+        logging = true; logSince = SystemClock.elapsedRealtime(); points = 0; marks = 0; metres = 0.0; prev = null; message = ""
         fix?.let { if (age(it) < 5000) log(it) }
-        cams.filter { it.clock.startsWith("Clock ") }.forEach { event("${it.name}: ${it.clock}") }
+        cams.filter { it.clock.startsWith("Clock ") }.forEach { event("${it.label}: ${it.clock}") }
         note()
     }
 
@@ -244,6 +328,7 @@ class RideService : Service(), LocationListener {
             .setContentTitle(if (logging) "SBA Cam is recording GPS" else "SBA Cam is ready").setContentText(text)
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(null, if (rec) "STOP cameras" else "REC", act(TOGGLE, 1)).build())
+            .also { if (logging) it.addAction(Notification.Action.Builder(null, "GOOD BIT", act(MARK, 3)).build()) }
             .addAction(Notification.Action.Builder(null, if (logging) "End ride" else "Close", act(END, 2)).build())
             .build()
     }
@@ -262,7 +347,7 @@ class RideService : Service(), LocationListener {
         try { getSystemService(LocationManager::class.java).removeUpdates(this) } catch (_: Exception) {}
         try { unregisterReceiver(bondWatch) } catch (_: Exception) {}
         h.removeCallbacks(tick)
-        h.post { cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
+        h.post { speaker?.close(); cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
         wake?.let { if (it.isHeld) it.release() }
         getSystemService(NotificationManager::class.java).cancel(1)
         super.onDestroy()

@@ -29,7 +29,7 @@ class MainActivity : Activity() {
     private lateinit var rec: Button; private lateinit var timer: TextView; private lateinit var sub: TextView
     private lateinit var gps: TextView; private lateinit var box: LinearLayout; private lateinit var end: Button
     private lateinit var share: Button; private lateinit var msg: TextView; private lateinit var battery: Button
-    private lateinit var clocks: Button
+    private lateinit var clocks: Button; private lateinit var good: Button; private lateinit var update: Button
     private var shown = ""
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -50,22 +50,73 @@ class MainActivity : Activity() {
         setContentView(ScrollView(this).apply { fitsSystemWindows = true; addView(col) })
         col.put(text(26f, ink, true).apply { text = "SBA Cam GPS" }, 0)
         gps = text(16f, mute); col.put(gps, 4)
+        update = button("") { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(newUrl))) }.apply { visibility = View.GONE }; col.put(update)
         rec = Button(this).apply { textSize = 34f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
             stateListAnimator = null; setOnClickListener { withService { it.toggle() } } }
         col.put(rec, 24, dp(220), dp(220))
         timer = text(44f, ink, true).apply { gravity = Gravity.CENTER }; col.put(timer, 14)
         sub = text(16f, mute).apply { gravity = Gravity.CENTER }; col.put(sub, 2)
+        good = button("GOOD BIT") { withService { it.mark() } }.apply { textSize = 24f; minHeight = dp(76); background = shape(Color.parseColor("#1F6FEB"), line, 12) }
+        col.put(good, 14)
         end = button("End ride and save GPX", true) { confirmEnd() }; col.put(end, 18)
         msg = text(15f, gold).apply { gravity = Gravity.CENTER }; col.put(msg)
         share = button("Share last GPX") { shareLast() }; col.put(share)
         box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; col.put(box, 0)
         clocks = button("Set camera clocks to GPS time") { withService { it.setClocks() } }; col.put(clocks, 14)
         col.put(button("+ Add camera") { addCamera() }, 14)
+        col.put(button("Spoken warnings") { warnings() })
+        col.put(button("Share camera log") { shareLog() })
         battery = button("Let it run with the screen off") { openSettings() }; col.put(battery)
         col.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
-                "Without cameras, REC only records GPS. Close the web version, Quik and the Insta360 app first. The X3 can only be started and stopped.\n\nTest version 0.3" }, 20)
+                "Without cameras, REC only records GPS. Close the web version, Quik and the Insta360 app first. The X3 can only be started and stopped. GOOD BIT tags the moment in the GoPros and on the GPX.\n\nTest version ${BuildConfig.VERSION_NAME}" }, 20)
         askPermissions()
+        lookForUpdate()
+    }
+
+    // ---- new version? Asks GitHub when the app opens; without a connection nothing happens
+    @Volatile private var newName = ""; @Volatile private var newUrl = ""
+    private fun lookForUpdate() = Thread {
+        try {
+            val c = java.net.URL("https://api.github.com/repos/garyknight1965/sba-camera-remote/releases?per_page=10").openConnection()
+            c.connectTimeout = 8000; c.readTimeout = 8000
+            val all = org.json.JSONArray(c.getInputStream().bufferedReader().use { it.readText() })
+            for (i in 0 until all.length()) {
+                val r = all.getJSONObject(i); val v = r.getString("tag_name")
+                if (!v.startsWith("android-v") || !Version.newer(v.removePrefix("android-v"), BuildConfig.VERSION_NAME)) continue
+                val a = r.getJSONArray("assets"); if (a.length() == 0) continue
+                newUrl = a.getJSONObject(0).getString("browser_download_url"); newName = v.removePrefix("android-v")
+                break
+            }
+        } catch (_: Exception) {}
+    }.start()
+
+    private fun warnings() {
+        val s = RideService.settings(this)
+        val on = booleanArrayOf(s.getBoolean("speak", true), s.getBoolean("forgot", true))
+        AlertDialog.Builder(this).setTitle("Warnings in your headset")
+            .setMultiChoiceItems(arrayOf("Say warnings out loud", "Tell me if I forget to record or to stop"), on) { _, i, v ->
+                s.edit().putBoolean(if (i == 0) "speak" else "forgot", v).apply()
+                if (i == 0) withService { it.setSpeak(v) } }
+            .setNeutralButton("Test voice") { _, _ -> withService { it.testVoice() } }
+            .setPositiveButton("Done", null).show()
+    }
+    private fun x3Limit() {
+        val s = RideService.settings(this)
+        val n = intArrayOf(30, 45, 60, 75, 0)
+        AlertDialog.Builder(this).setTitle("Remind me to check the X3 battery after")
+            .setSingleChoiceItems(n.map { if (it == 0) "Never" else "$it minutes of filming" }.toTypedArray(), n.indexOf(s.getInt("x3limit", 45))) { d, i ->
+                s.edit().putInt("x3limit", n[i]).apply(); d.dismiss() }.show()
+    }
+    private fun rename(c: GoPro) {
+        val e = EditText(this).apply { setText(c.label); setSingleLine(); selectAll() }
+        AlertDialog.Builder(this).setTitle("Name for this camera").setMessage("This is the name you hear in your headset, such as HERO13.").setView(e)
+            .setPositiveButton("Save") { _, _ -> withService { it.rename(c, e.text.toString().trim()) } }.setNegativeButton("Cancel", null).show()
+    }
+    private fun shareLog() {
+        val t = RideService.cameraLog(this).takeLast(60_000)
+        if (t.isEmpty()) { Toast.makeText(this, "The log is still empty", Toast.LENGTH_SHORT).show(); return }
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Share camera log"))
     }
 
     // ---- permissions
@@ -129,8 +180,9 @@ class MainActivity : Activity() {
                 val ids = r.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
                 val raw = r.scanRecord?.deviceName ?: r.device.name ?: ""
                 val x3 = Insta.isName(raw) || GoPro.INSTA in ids
-                if (!x3 && GoPro.SERVICE !in ids && !raw.startsWith("GoPro")) return
-                val n = if (x3 && !Insta.isName(raw)) "Insta360 $raw".trim() else raw.ifEmpty { "GoPro" }
+                val dji = Dji.isCamera(r.scanRecord?.getManufacturerSpecificData(Dji.COMPANY)) || raw.startsWith("Osmo")
+                if (!x3 && !dji && GoPro.SERVICE !in ids && !raw.startsWith("GoPro")) return
+                val n = if (x3 && !Insta.isName(raw)) "Insta360 $raw".trim() else if (dji && !Dji.isName(raw)) "DJI $raw".trim() + if (raw.isEmpty()) " Osmo" else "" else raw.ifEmpty { "GoPro" }
                 found.add(r.device to n); list.add(n)
             }
             override fun onScanFailed(e: Int) { RideService.message = "Bluetooth search failed ($e)" }
@@ -141,7 +193,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Looking for cameras…")
             .setAdapter(list) { _, i -> val (d, n) = found[i]; withService { it.add(d, n) } }
             .setNegativeButton("Cancel", null).setOnDismissListener { stopScan() }.show()
-        Toast.makeText(this, "First time with a GoPro: go to Preferences > Connections > Connect Device > GoPro Quik App", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "First time with a GoPro: Preferences > Connections > Connect Device > GoPro Quik App. DJI: switch on Wireless Connection, then tap Allow on the camera", Toast.LENGTH_LONG).show()
     }
     private fun stopScan() { scan?.let { try { scanner()?.stopScan(it) } catch (_: Exception) {} }; scan = null }
 
@@ -169,21 +221,23 @@ class MainActivity : Activity() {
         gps.show(when { s == null -> "GPS off"; l == null -> "Waiting for GPS (works best outside)"
             age!! > 10 -> "GPS lost ${age}s ago"; else -> "GPS OK, about ${l.accuracy.toInt()} m" })
         gps.setTextColor(if (l != null && age!! <= 10) Color.parseColor("#4CD28A") else gold)
+        good.visibility = if (log) View.VISIBLE else View.GONE
+        if (newName.isNotEmpty() && !log) { update.show("Get version $newName"); update.visibility = View.VISIBLE } else update.visibility = View.GONE
         end.visibility = if (log) View.VISIBLE else View.GONE
         share.visibility = if (RideService.lastFile != null && !log) View.VISIBLE else View.GONE
-        clocks.visibility = if (live.none { !it.insta }) View.GONE else View.VISIBLE
+        clocks.visibility = if (live.none { it.gopro }) View.GONE else View.VISIBLE
         msg.show(RideService.message)
         msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
         battery.visibility = if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
-        val sig = cams.joinToString("|") { "${it.device.address}${it.state}${it.clock}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        val sig = cams.joinToString("|") { "${it.device.address}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.clock}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); cams.forEach { box.put(camCard(it, s!!), 14) } }
     }
 
     private fun camCard(c: GoPro, s: RideService) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = shape(card, line, 16); setPadding(dp(14), dp(12), dp(14), dp(14))
-        put(text(20f, ink, true).apply { text = c.name }, 0)
+        put(text(20f, ink, true).apply { text = c.label }, 0)
         put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta) "Start sent" else "Recording") else if (c.recording) "Was recording · ${c.state}" else c.state }, 2)
-        if (c.ready && c.insta) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen" }, 4)
+        if (c.ready && c.insta) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen. Filmed ${s.usedMinutes(c)} min on this battery" }, 4)
         if (c.ready && !c.insta) {
             val b = c.status[Status.BATTERY]; val g = c.status[Status.SPACE_KB]; val v = c.status[Status.VIDEO_LEFT]
             put(text(16f, ink).apply { text = "Battery ${b?.let { "$it%" } ?: "–"} · SD ${g?.let { "%.0f GB".format(it / 1048576.0) } ?: "–"} · ${v?.let { "${it / 3600}h ${it / 60 % 60}m left" } ?: "–"}" }, 6)
@@ -192,8 +246,21 @@ class MainActivity : Activity() {
         }
         val row = LinearLayout(this@MainActivity)
         fun b(t: String, f: () -> Unit) = row.addView(button(t) { f() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
-        if (c.ready) { b(if (c.recording) "Stop" else "Record") { s.one(c) }; if (c.recording && !c.insta) b("HiLight") { s.hilight(c) }; b("Disconnect") { s.disconnect(c) } }
+        if (c.ready) { b(if (c.recording) "Stop" else "Record") { s.one(c) }; if (c.recording && c.gopro) b("HiLight") { s.hilight(c) }; b("Disconnect") { s.disconnect(c) } }
+        else if (c.needsPairing) { b("Pair again") { s.pairAgain(c) }; b("Forget") { s.forget(c) } }
         else { b("Reconnect") { s.reconnect(c) }; b("Forget") { s.forget(c) } }
         put(row, 10)
+        val more = LinearLayout(this@MainActivity)
+        fun m(t: String, f: () -> Unit) = more.addView(button(t) { f() }.apply { textSize = 14f; minHeight = dp(44) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+        m("Rename") { rename(c) }
+        if (c.insta) {
+            val n = RideService.settings(this@MainActivity).getInt("x3limit", 45)
+            m(if (n == 0) "Reminder off" else "Reminder $n min") { x3Limit() }
+            m("New battery") { s.newBattery(c) }
+        } else if (c.gopro && !c.ready && !c.needsPairing) m("Pair again") {
+            AlertDialog.Builder(this@MainActivity).setTitle("Pair ${c.label} again?")
+                .setMessage("Put the camera in pairing mode first: Preferences > Connections > Connect Device > GoPro Quik App.")
+                .setPositiveButton("Pair again") { _, _ -> s.pairAgain(c) }.setNegativeButton("Cancel", null).show() }
+        put(more, 6)
     }
 }

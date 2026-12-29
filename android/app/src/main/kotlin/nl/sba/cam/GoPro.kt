@@ -9,7 +9,7 @@ import android.os.Handler
 import android.os.SystemClock
 import java.util.UUID
 
-/** One camera over Bluetooth LE: a GoPro, or an Insta360 X3 (start and stop only). Everything here runs on the service's own thread. */
+/** One camera over Bluetooth LE: a GoPro, a DJI Osmo, or an Insta360 X3 (start and stop only). Everything here runs on the service's own thread. */
 @SuppressLint("MissingPermission")
 class GoPro(
     private val ctx: Context,
@@ -17,6 +17,7 @@ class GoPro(
     val name: String,
     private val h: Handler,
     private val changed: (GoPro, String?) -> Unit,
+    private val trace: (String) -> Unit = {},
 ) {
     companion object {
         private fun u(n: String) = UUID.fromString("b5f900$n-aa8d-11e3-9046-0002a5d5c51b")
@@ -24,9 +25,14 @@ class GoPro(
         val INSTA: UUID = UUID.fromString("0000be80-0000-1000-8000-00805f9b34fb")
         private val INSTA_W = UUID.fromString("0000be81-0000-1000-8000-00805f9b34fb")
         private val INSTA_N = UUID.fromString("0000be82-0000-1000-8000-00805f9b34fb")
+        val DJI: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
+        private val DJI_N = UUID.fromString("0000fff4-0000-1000-8000-00805f9b34fb")
+        private val DJI_W = UUID.fromString("0000fff5-0000-1000-8000-00805f9b34fb")
         private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         private val CMD = u("72"); private val CMD_R = u("73")
         private val SET = u("74"); private val SET_R = u("75")
+        /** Bluetooth's ways of saying the pairing keys don't match (any more). */
+        private val AUTH = setOf(5, 6, 15, 137)
         private val QUERY = u("76"); private val QUERY_R = u("77")
     }
 
@@ -38,6 +44,15 @@ class GoPro(
 
     /** The X3 has no pairing and doesn't report whether it is recording. */
     val insta = Insta.isName(name)
+    val dji = Dji.isName(name)
+    val gopro = !insta && !dji
+    private val service = if (insta) INSTA else if (dji) DJI else SERVICE
+
+    /** What Gary calls it: shown on screen and said out loud. */
+    @Volatile var label = name
+    /** The camera has lost the pairing, or refuses it. */
+    @Volatile var needsPairing = false; private set
+    private var refusals = 0
     private var link = device
     private var scan: ScanCallback? = null
     private var gatt: BluetoothGatt? = null
@@ -79,7 +94,7 @@ class GoPro(
 
     /** The camera only tells whole seconds, so watch for the moment its seconds change. */
     fun checkClock(ref: String, now: () -> Long, wasSet: Boolean = false) {
-        if (!ready || recording || clockBusy && !wasSet) return
+        if (!ready || !gopro || recording || clockBusy && !wasSet) return
         clockBusy = true
         val stop = SystemClock.elapsedRealtime() + 2500
         val fail = { clockDone("Camera clock can't be read", null) }
@@ -88,7 +103,7 @@ class GoPro(
                 if (prev != null && v != prev) {
                     val err = v - Clock.wall((prevAt + at) / 2)
                     val text = Clock.describe(err, ref)
-                    clockDone(text, "$name: ${if (wasSet) "clock set. " else ""}$text")
+                    clockDone(text, "$label: ${if (wasSet) "clock set. " else ""}$text")
                 } else if (SystemClock.elapsedRealtime() > stop) fail() else step(v, at)
             }, fail)
         }
@@ -97,7 +112,7 @@ class GoPro(
 
     /** Sends the new time so that it lands on the start of a second. */
     fun setClock(ref: String, now: () -> Long) {
-        if (!ready || recording || clockBusy) return
+        if (!ready || !gopro || recording || clockBusy) return
         clockBusy = true; clock = "Setting clock"; changed(this, null)
         fun send(local: Boolean) {
             val w = Clock.wall(now())
@@ -106,7 +121,7 @@ class GoPro(
                 ask(if (local) Clock.setLocal(target) else Clock.setDateTime(target)) { p ->
                     if (p != null && p.size > 1 && p[1].toInt() == 0) checkClock(ref, now, true)
                     else if (!local) send(true)
-                    else clockDone("Camera refused the new time", "$name: clock not set")
+                    else clockDone("Camera refused the new time", "$label: clock not set")
                 }
             }, target - latency - w)
         }
@@ -127,6 +142,7 @@ class GoPro(
     fun connect(background: Boolean) {
         wanted = true
         auto = background
+        if (!background) { refusals = 0; needsPairing = false }
         open()
     }
 
@@ -134,14 +150,14 @@ class GoPro(
         close()
         if (!wanted) return
         say(if (auto) "Waiting for camera" else "Connecting")
-        if (insta && auto) return waitForInsta()
+        if (!gopro && auto) return waitForUnpaired()
         openLink()
     }
 
     private fun scanner() = ctx.getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
 
-    /** Unpaired cameras can't be waited for by address alone, so listen for the X3. Works with the screen off. */
-    private fun waitForInsta() {
+    /** Unpaired cameras can't be waited for by address alone, so listen for the X3 or DJI. Works with the screen off. */
+    private fun waitForUnpaired() {
         val cb = object : ScanCallback() {
             override fun onScanResult(t: Int, r: ScanResult) { h.post {
                 if (scan === this && wanted && gatt == null) { stopScan(); link = r.device; say("Connecting"); openLink() }
@@ -159,8 +175,19 @@ class GoPro(
 
     private fun openLink() {
         gatt = try {
-            link.connectGatt(ctx, auto && !insta, cb, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, h)
+            link.connectGatt(ctx, auto && gopro, cb, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, h)
         } catch (e: SecurityException) { say("Bluetooth not allowed"); null }
+    }
+
+    /** Clears the phone's half of the pairing and starts again, so there's no need to go through Android's settings. */
+    fun pairAgain() {
+        trace("$label: Pair again tapped")
+        wanted = false; close(); needsPairing = false; refusals = 0
+        ctx.getSharedPreferences("dji", Context.MODE_PRIVATE).edit().remove(device.address).apply()
+        if (gopro && device.bondState != BluetoothDevice.BOND_NONE)
+            try { BluetoothDevice::class.java.getMethod("removeBond").invoke(device) } catch (e: Exception) { trace("$label: could not clear the old pairing: $e") }
+        say("Starting pairing")
+        h.postDelayed({ if (gatt == null) connect(false) }, 1500)
     }
 
     fun disconnect() {
@@ -170,11 +197,11 @@ class GoPro(
     }
 
     private fun close() {
-        listOf(opTimeout, discoverTimeout, keepAlive, noReply).forEach { h.removeCallbacks(it) }
+        listOf(opTimeout, discoverTimeout, keepAlive, noReply, djiSilent, djiNoAnswer).forEach { h.removeCallbacks(it) }
         ready = false; busy = false; discovering = false
         stopScan()
         reply = null; clockBusy = false; clock = ""; clockTries = 0
-        queue.clear(); asm.clear()
+        queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
     }
@@ -182,18 +209,29 @@ class GoPro(
     private fun drop(why: String) {
         val was = ready
         close()
-        say(why, if (was) "$name: Bluetooth lost" else null)
-        if (wanted) { auto = insta || device.bondState == BluetoothDevice.BOND_BONDED
-            h.postDelayed({ if (wanted && gatt == null && scan == null) open() }, if (insta) 8000 else 2000) }
+        trace("$label: $why")
+        say(why, if (was) "$label: Bluetooth lost" else null)
+        if (wanted) { auto = !gopro || device.bondState == BluetoothDevice.BOND_BONDED
+            h.postDelayed({ if (wanted && gatt == null && scan == null) open() }, if (gopro) 2000 else 8000) }
     }
 
     private fun say(s: String, event: String? = null) { state = s; changed(this, event) }
 
     fun bondChanged(bond: Int) {
         val g = gatt ?: return
-        if (insta || ready || discovering) return
+        if (!gopro) return
+        trace("$label: pairing is now ${when (bond) { BluetoothDevice.BOND_BONDED -> "made"; BluetoothDevice.BOND_BONDING -> "in progress"; else -> "gone" }}")
+        if (ready || discovering) return
         if (bond == BluetoothDevice.BOND_BONDED) discover(g)
-        else if (bond == BluetoothDevice.BOND_NONE) { wanted = false; close(); say("Pairing failed. Put the camera in pairing mode and tap Reconnect") }
+        else if (bond == BluetoothDevice.BOND_NONE) refused("Pairing failed")
+    }
+
+    /** One refusal can be a hiccup, so it tries three times before asking for the camera's pairing mode. */
+    private fun refused(why: String) {
+        if (++refusals < 3) return drop("$why, trying again")
+        wanted = false; close(); needsPairing = true
+        say("The camera needs pairing again. Put it in pairing mode, then tap Pair again", "$label: needs pairing again ($why)")
+        trace("$label: gave up, $why")
     }
 
     private fun discover(g: BluetoothGatt) {
@@ -207,14 +245,15 @@ class GoPro(
         override fun onConnectionStateChange(g: BluetoothGatt, st: Int, s: Int) {
             if (g !== gatt) return
             if (s == BluetoothProfile.STATE_CONNECTED) {
-                if (insta || device.bondState == BluetoothDevice.BOND_BONDED) discover(g)
-                else { say("Pairing: accept the request on the phone"); device.createBond() }
-            } else if (s == BluetoothProfile.STATE_DISCONNECTED) drop(if (st == 0) "Camera off or out of range" else "Connection dropped ($st)")
+                if (!gopro || device.bondState == BluetoothDevice.BOND_BONDED) discover(g)
+                else { say("Pairing: accept the request on the phone"); if (!device.createBond()) refused("Pairing could not start") }
+            } else if (s == BluetoothProfile.STATE_DISCONNECTED) if (gopro && st in AUTH) refused("The camera refused this phone ($st)") else drop(if (st == 0) "Camera off or out of range" else "Connection dropped ($st)")
         }
 
         override fun onServicesDiscovered(g: BluetoothGatt, st: Int) {
             if (g !== gatt) return
-            if (g.getService(if (insta) INSTA else SERVICE) == null) return drop("Control service not found")
+            if (g.getService(service) == null) return drop("Control service not found")
+            if (dji) return djiSetup()
             if (insta) enqueue { gg -> if (!notify(gg, INSTA_N)) skip(); true }   // optional on the X3
             else {
                 for (c in listOf(CMD_R, SET_R, QUERY_R)) enqueue { gg -> notify(gg, c) }
@@ -222,14 +261,18 @@ class GoPro(
             }
             enqueue {
                 h.removeCallbacks(discoverTimeout)
-                ready = true; discovering = false
-                say("Ready", "$name: connected")
+                isReady()
                 skip()
-                if (!insta) h.postDelayed(keepAlive, 3000)
+                if (gopro) h.postDelayed(keepAlive, 3000)
                 true
             }
         }
 
+        override fun onMtuChanged(g: BluetoothGatt, n: Int, st: Int) {
+            if (g !== gatt) return
+            if (st == 0) mtu = n
+            if (dji && mtuAsked) { mtuAsked = false; done(g, 0) }
+        }
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = done(g, if (insta) 0 else st)
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = done(g, st)
 
@@ -243,27 +286,103 @@ class GoPro(
 
     private fun incoming(g: BluetoothGatt, id: UUID, v: ByteArray) {
         if (g !== gatt || insta) return
+        if (dji) { reader.add(v).forEach { if (g === gatt) djiGot(it) }; return }
         val p = asm.getOrPut(id) { Assembler() }.add(v) ?: return
         if (id == QUERY_R) {
             val s = Status.parse(p) ?: return
-            status.putAll(s)
-            var event: String? = null
-            s[Status.ENCODING]?.let {
-                val now = it == 1L
-                if (now != recording) {
-                    recording = now
-                    event = "$name: recording ${if (now) "started" else "stopped"}"
-                    if (now) recSince = SystemClock.elapsedRealtime() - (status[Status.DURATION] ?: 0) * 1000
-                }
-            }
-            changed(this, event)
+            gotStatus(s)
         } else if (id == CMD_R && reply?.first == p[0].toInt()) {
             h.removeCallbacks(noReply)
             val r = reply; reply = null
             r?.second?.invoke(p)
         } else if (id == CMD_R && p.size > 1 && p[1].toInt() != 0) {
-            say("Camera refused the command (busy or in a menu?)", "$name: command refused")
+            say("Camera refused the command (busy or in a menu?)", "$label: command refused")
         }
+    }
+
+    private fun isReady() {
+        ready = true; discovering = false; needsPairing = false; refusals = 0
+        trace("$label: ready")
+        say("Ready", "$label: connected")
+    }
+
+    private fun gotStatus(s: Map<Int, Long>) {
+        status.putAll(s)
+        var event: String? = null
+        s[Status.ENCODING]?.let {
+            val now = it == 1L
+            if (now != recording) {
+                recording = now
+                event = "$label: recording ${if (now) "started" else "stopped"}"
+                if (now) recSince = SystemClock.elapsedRealtime() - (status[Status.DURATION] ?: 0) * 1000
+            }
+        }
+        changed(this, event)
+    }
+
+    // ---- DJI: we say hello, the camera answers and then asks us, and we agree. The first time, Gary taps Allow on the camera
+    private var reader = Dji.Reader()
+    private var mtu = 23
+    private var mtuAsked = false
+    private var seq = (0..30000).random()
+    private var helloSeq = -1
+    private var recSeq = -1
+    private var djiReady = false
+    private val djiPrefs get() = ctx.getSharedPreferences("dji", Context.MODE_PRIVATE)
+    private val djiSilent = Runnable { drop("Camera stopped answering") }
+    private val djiNoAnswer = Runnable {
+        if (djiPrefs.getBoolean(device.address, false)) {   // it may have forgotten us: ask on its screen next time
+            djiPrefs.edit().remove(device.address).apply(); drop("Camera did not answer")
+        } else { wanted = false; close(); say("Not allowed in time. Tap Reconnect, then Allow on the camera") }
+    }
+
+    private fun djiSetup() {
+        enqueue { g -> mtuAsked = true; if (!g.requestMtu(500)) { mtuAsked = false; skip() }; true }
+        enqueue { g -> notify(g, DJI_N) }
+        enqueue {
+            h.removeCallbacks(discoverTimeout)
+            val p = djiPrefs; val known = p.getBoolean(device.address, false)
+            val mac = p.getString("mac", null) ?: (1..6).joinToString("") { "%02x".format((0..255).random()) }.also { p.edit().putString("mac", it).apply() }
+            say(if (known) "Connecting" else "Tap Allow on the camera's screen")
+            h.postDelayed(djiNoAnswer, 35_000)
+            skip()
+            helloSeq = djiSend(0x00, 0x19, Dji.hello(mac.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), (0..9999).random(), known), 0x02)
+            true
+        }
+    }
+
+    private fun djiSend(set: Int, id: Int, data: ByteArray, type: Int, reply: Int? = null): Int {
+        val n = reply ?: run { seq = (seq + 1) and 0xFFFF; seq }
+        val f = Dji.frame(set, id, data, type, n)
+        val room = maxOf(20, mtu - 3)
+        for (i in f.indices step room) write(DJI_W, f.copyOfRange(i, minOf(f.size, i + room)))
+        return n
+    }
+
+    private fun djiRefused(code: Long) {
+        trace("$label: DJI refused the connection ($code)")
+        djiPrefs.edit().remove(device.address).apply()
+        wanted = false; close(); say("The camera refused. Tap Reconnect, then Allow on the camera")
+    }
+
+    private fun djiGot(f: Dji.Frame) {
+        if (djiReady) { h.removeCallbacks(djiSilent); h.postDelayed(djiSilent, 15_000) }
+        if (f.isReply) {
+            if (f.seq == helloSeq && !djiReady && f.d.size > 4 && f.d[4].toInt() != 0) djiRefused(f.d[4].toLong())
+            else if (f.seq == recSeq && f.d.isNotEmpty()) {
+                recSeq = -1
+                if (f.d[0].toInt() != 0) { trace("$label: record command refused (${f.d[0]})"); say("Camera refused the command (${f.d[0]})", "$label: command refused") }
+            }
+        } else if (f.set == 0x00 && f.id == 0x19 && f.d.size >= 29) {
+            if (f.d[26].toInt() != 2) return
+            val answer = Dji.num(f.d, 27, 2)
+            if (answer != 0L) return djiRefused(answer)
+            djiSend(0x00, 0x19, Dji.welcome(), 0x20, f.seq)
+            h.removeCallbacks(djiNoAnswer)
+            djiPrefs.edit().putBoolean(device.address, true).apply()
+            djiSend(0x1D, 0x05, Dji.SUBSCRIBE, 0x00)
+            if (!djiReady) { djiReady = true; h.postDelayed(djiSilent, 15_000); isReady() }
+        } else if (f.set == 0x1D && f.id == 0x02) Dji.status(f.d)?.let { gotStatus(it) }
     }
 
     // ---- one Bluetooth operation at a time
@@ -283,12 +402,14 @@ class GoPro(
         if (g !== gatt) return
         h.removeCallbacks(opTimeout)
         busy = false
-        if (st != BluetoothGatt.GATT_SUCCESS) drop("Bluetooth error $st") else next()
+        if (st == BluetoothGatt.GATT_SUCCESS) next()
+        else if (gopro && st in AUTH) refused("The camera refused this phone ($st)")
+        else drop("Bluetooth error $st")
     }
 
     @Suppress("DEPRECATION")
     private fun notify(g: BluetoothGatt, id: UUID): Boolean {
-        val c = g.getService(if (insta) INSTA else SERVICE)?.getCharacteristic(id) ?: return false
+        val c = g.getService(service)?.getCharacteristic(id) ?: return false
         if (!g.setCharacteristicNotification(c, true)) return false
         val d = c.getDescriptor(CCCD) ?: return false
         val on = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
@@ -298,8 +419,8 @@ class GoPro(
 
     @Suppress("DEPRECATION")
     private fun write(id: UUID, payload: ByteArray) = enqueue { g ->
-        val c = g.getService(if (insta) INSTA else SERVICE)?.getCharacteristic(id) ?: return@enqueue false
-        val v = if (insta) payload else byteArrayOf(payload.size.toByte()) + payload
+        val c = g.getService(service)?.getCharacteristic(id) ?: return@enqueue false
+        val v = if (!gopro) payload else byteArrayOf(payload.size.toByte()) + payload
         val type = if (c.properties and BluetoothGattCharacteristic.PROPERTY_WRITE != 0)
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         if (Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(c, v, type) == BluetoothStatusCodes.SUCCESS
@@ -313,10 +434,11 @@ class GoPro(
             enqueue {   // only reached when the camera took the command
                 recording = on
                 if (on) recSince = SystemClock.elapsedRealtime()
-                changed(this, "$name: ${if (on) "start" else "stop"} command sent")
+                changed(this, "$label: ${if (on) "start" else "stop"} command sent")
                 skip(); true
             }
-        } else write(CMD, byteArrayOf(0x01, 0x01, if (on) 1 else 0)) 
+        } else if (dji) recSeq = djiSend(0x1D, 0x03, Dji.shutter(on), 0x01)
+        else write(CMD, byteArrayOf(0x01, 0x01, if (on) 1 else 0))
     }
-    fun hilight() { if (ready && !insta) write(CMD, byteArrayOf(0x18)) }
+    fun hilight() { if (ready && gopro) write(CMD, byteArrayOf(0x18)) }
 }

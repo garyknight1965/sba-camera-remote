@@ -169,3 +169,15 @@ Then let us know how it went, either by [opening an issue](https://github.com/ga
 - The Insta360 X3 is experimental. A web app can't act as the X3's own Bluetooth remote, which is the one method confirmed to work with it. Reliable X3 control may need a native Android app or a small ESP32 handlebar button.
 - No live preview or footage download. Those need Wi-Fi, which web apps can't control.
 - The HERO8 isn't supported by GoPro's Bluetooth API.
+
+---
+
+## Android app: SBA Cam GPS (test version)
+
+A separate Android app on the `android-app` branch. It works with the screen off and logs GPS. Get the APK from **Releases** (`android-v…`).
+
+- **Cameras:** GoPro, DJI Osmo Action 4 / 5 Pro / 6 and Osmo 360 (untested on a real DJI camera), Insta360 X3 (start and stop only).
+- **Spoken warnings:** a camera stopped or didn't start, lost connection, low battery, full card, heat, GPS lost, and forgetting to record or to stop.
+- **X3 battery reminder:** counts filming time, because the X3 doesn't report its battery.
+- **GOOD BIT:** tags the moment in the GoPros that are recording and in the GPX.
+- **Updates:** from 0.4 on, all versions are signed with the same key, so they install over each other. The key is in a draft release called "Signing key - keep this". Don't publish or delete it.

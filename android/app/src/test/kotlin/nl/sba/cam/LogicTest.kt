@@ -58,4 +58,85 @@ class LogicTest {
         assertEquals("HERO13 & co, <x>: recording started", (doc.getElementsByTagName("wpt").item(0) as org.w3c.dom.Element).getElementsByTagName("name").item(0).textContent)
         assertEquals("1970-01-01T00:00:01.000Z", doc.getElementsByTagName("time").item(1).textContent)
     }
+
+    private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test fun djiReadsAndMakesDjisOwnSample() {   // a frame from DJI's demo code
+        val f = hex("AA330002000000000100982F00197856341206383456789ABC00000000000000000000000000000000FE1F00000000796C667C")
+        val got = Dji.Reader().add(f).single()
+        assertEquals(0x00, got.set); assertEquals(0x19, got.id); assertEquals(1, got.seq)
+        assertArrayEquals(f, Dji.frame(0x00, 0x19, got.d, 0x02, 1))
+        val hello = Dji.hello(hex("383456789ABC"), 0x1FFE, true)
+        assertArrayEquals(f, Dji.frame(0x00, 0x19, hello, 0x02, 1))
+    }
+
+    @Test fun djiFramesSplitJoinedAndDamaged() {
+        val a = Dji.frame(0x1D, 0x03, Dji.shutter(true), 1, 7); val c = Dji.frame(0x1D, 0x03, Dji.shutter(false), 1, 8)
+        val r = Dji.Reader(); val both = b(1, 2, 0xAA) + a + c
+        val out = both.toList().chunked(5).flatMap { r.add(it.toByteArray()) }
+        assertEquals(listOf(7, 8), out.map { it.seq })
+        assertEquals(0, out[0].d[4].toInt()); assertEquals(1, out[1].d[4].toInt())
+        val bad = a.copyOf(); bad[15] = 99
+        assertEquals(listOf(8), Dji.Reader().add(bad + c).map { it.seq })
+    }
+
+    @Test fun djiStatus() {
+        val d = ByteArray(38); d[0] = 1; d[1] = 3; d[5] = 65; d[16] = 4; d[23] = 0x10; d[24] = 0x0E; d[30] = 1; d[37] = 77
+        val s = Dji.status(d)!!
+        assertEquals(1L, s[Status.ENCODING]); assertEquals(65L, s[Status.DURATION]); assertEquals(1048576L, s[Status.SPACE_KB])
+        assertEquals(3600L, s[Status.VIDEO_LEFT]); assertEquals(1L, s[Status.HOT]); assertEquals(77L, s[Status.BATTERY])
+        assertNull(Dji.status(ByteArray(10)))
+        assertTrue(Dji.isCamera(b(0x12, 0, 0xFA))); assertFalse(Dji.isCamera(b(0x12, 0, 1)))
+    }
+
+    /** Runs the watch every 5 s and gives what it said, with the second it said it. */
+    private fun run(w: Watch, from: Int, to: Int, speed: Float? = 20f, gps: Long? = 0, limit: Int = 45, cams: (Int) -> List<Cam>) =
+        (from..to step 5).flatMap { s -> w.check(1_000_000L + s * 1000, cams(s), speed, gps, limit, true).map { s to it } }
+    private fun g(ready: Boolean = true, rec: Boolean = true, bat: Long? = 80, left: Long? = 9000) = Cam("a", "HERO13", false, ready, rec, bat, left)
+
+    @Test fun saysWhenACameraStopsByItself() {
+        val w = Watch()
+        assertEquals(listOf(30 to "HERO13 stopped recording"), run(w, 0, 60) { listOf(g(rec = it < 30)) })
+        val x = Watch(); run(x, 0, 25) { listOf(g()) }; x.asked("a", false, 1_026_000)
+        assertEquals(emptyList<Any>(), run(x, 30, 90) { listOf(g(rec = false)) })
+        val y = Watch(); y.asked("a", true, 1_000_000)
+        assertEquals("HERO13 did not start recording", run(y, 0, 60) { listOf(g(rec = false)) }.single().second)
+    }
+
+    @Test fun saysWhenTheLinkIsLostButNotForAShortDrop() {
+        assertEquals(emptyList<Any>(), run(Watch(), 0, 60) { listOf(g(ready = it !in 20..30)) })
+        val said = run(Watch(), 0, 90) { listOf(g(ready = it !in 20..60)) }.map { it.second }
+        assertEquals(listOf("Lost connection to HERO13. Check its battery", "HERO13 is connected again"), said)
+    }
+
+    @Test fun batteryAndCardOnceEach() {
+        val said = run(Watch(), 0, 400) { listOf(g(bat = 25L - it / 20, left = 2100L - it * 4)) }.map { it.second }
+        assertEquals(2, said.count { "battery" in it }); assertEquals(2, said.count { "card" in it })
+        assertTrue("HERO13 battery 20 percent" in said)
+    }
+
+    @Test fun x3Reminder() {
+        val said = run(Watch(), 0, 4000, limit = 45) { listOf(Cam("x", "X3", true, true, true, usedMs = it * 1000L)) }.map { it.second }
+        assertEquals(listOf("Check the X3 battery. It has filmed for 45 minutes", "Check the X3 battery. It has filmed for 60 minutes"), said)
+        assertEquals(emptyList<Any>(), run(Watch(), 0, 4000, limit = 0) { listOf(Cam("x", "X3", true, true, true, usedMs = it * 1000L)) })
+    }
+
+    @Test fun forgotToRecordOrToStop() {
+        val w = Watch()
+        assertEquals(listOf(120 to "You're riding and no camera is recording"), run(w, 0, 1200) { listOf(g(rec = false)) })
+        assertEquals("You're riding and no cameras are connected", run(Watch(), 0, 600) { listOf(g(false, false)) }.single().second)
+        assertEquals(emptyList<Any>(), run(Watch(), 0, 600) { emptyList() })
+        assertEquals(listOf(600 to "You've been stopped for 10 minutes and a camera is still recording"), run(Watch(), 0, 1500, speed = 0f) { listOf(g()) })
+    }
+
+    @Test fun gpsLostAndBack() {
+        val w = Watch()
+        assertEquals("GPS lost", run(w, 0, 100, speed = null, gps = 61_000) { listOf(g()) }.single().second)
+        assertEquals("GPS is back", run(w, 105, 200) { listOf(g()) }.single().second)
+        assertEquals(emptyList<Any>(), run(Watch(), 0, 100, speed = null, gps = null) { emptyList() })
+    }
+
+    @Test fun versions() {
+        assertTrue(Version.newer("0.10", "0.9")); assertTrue(Version.newer("0.4.1", "0.4")); assertFalse(Version.newer("0.4", "0.4")); assertFalse(Version.newer("0.3", "0.4"))
+    }
 }
