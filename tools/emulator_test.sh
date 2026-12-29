@@ -59,7 +59,7 @@ want "after End ride" 0
 adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null
 want "opened again after a ride" 0
 adb exec-out screencap -p > shots/9-off.png
-taptext 'START'; want "after START" 1
+taptext "Done"; taptext 'START'; want "after START" 1
 taptext "Close app"; want "after Close app" 0
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null
 want "opened again after Close app" 1
