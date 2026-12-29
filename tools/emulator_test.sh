@@ -40,7 +40,7 @@ XY=$(adb shell cat /sdcard/ui.xml | python3 -c 'import re,sys; m=re.search(r"tex
 adb shell input tap $XY; sleep 2; adb exec-out screencap -p > shots/5-settings.png
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q "Spoken warnings"
 adb shell input keyevent KEYCODE_BACK; sleep 1
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q 'text="REC"'
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q 'text="START"'
 # an older ride can be shared without its start and finish
 taptext() { # finds a button by (part of) its text, in any case
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
@@ -51,6 +51,18 @@ taptext "Settings"; taptext "Share an older ride"; adb exec-out screencap -p > s
 taptext "SBA ride"; adb exec-out screencap -p > shots/7-share.png; taptext "Trim and share"; sleep 3
 adb exec-out screencap -p > shots/8-trimmed.png
 mkdir -p trimmed; adb pull "/sdcard/Download/SBA Cam/." trimmed/
+# after End ride everything is off, and stays off when the app is opened again; START switches it on, Close app off
+running() { adb shell dumpsys activity services $P | grep -c "ServiceRecord.*RideService" || true; }
+want() { sleep 3; N=$(running); echo "$1: services running $N"; [ "$N" = "$2" ] || [ "$2" = 1 -a "$N" -gt 0 ] || { echo "WRONG: $1"; exit 1; }; }
+adb shell am force-stop com.android.intentresolver || true
+want "after End ride" 0
+adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null
+want "opened again after a ride" 0
+adb exec-out screencap -p > shots/9-off.png
+taptext 'START'; want "after START" 1
+taptext "Close app"; want "after Close app" 0
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null
+want "opened again after Close app" 1
 rm -f shots/now.png
 adb logcat -d | grep -A15 "FATAL EXCEPTION" && exit 1 || true
 python3 - <<'PY'

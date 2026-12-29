@@ -33,6 +33,12 @@ class RideService : Service(), LocationListener {
         @Volatile var lastFile: Uri? = null
         @Volatile var lastFileName = ""
         @Volatile var message = ""
+        /** A ride just ended, so opening the app to share it must not switch everything back on. After half an hour it's a new ride. */
+        @Volatile var endedAt = 0L
+        val ended get() = endedAt > 0 && SystemClock.elapsedRealtime() - endedAt < 30 * 60_000L
+        /** When the app left the screen (elapsedRealtime), 0 while it's visible. */
+        @Volatile var awaySince = 0L
+        private const val IDLE = 15 * 60_000L
 
         fun allowed(c: Context, p: String) = c.checkSelfPermission(p) == PERMISSION_GRANTED
         fun canBluetooth(c: Context) = Build.VERSION.SDK_INT < 31 || allowed(c, BLUETOOTH_CONNECT)
@@ -119,8 +125,17 @@ class RideService : Service(), LocationListener {
     }
 
     private val tick = object : Runnable {
-        override fun run() { note(); checkClocks(); countX3(); warn(); h.postDelayed(this, 5000) }
+        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); warn(); h.postDelayed(this, 5000) }
     }
+
+    /** Nothing is running and nobody is looking: let go of GPS and the cameras. Never during a ride. */
+    private fun idle(): Boolean {
+        val a = awaySince
+        if (logging || a == 0L || SystemClock.elapsedRealtime() - a < IDLE || cams.any { it.erasing }) return false
+        trace("Closed by itself: no ride for 15 minutes"); stopSelf(); return true
+    }
+    /** The app was swiped away. A ride carries on, anything else stops. */
+    override fun onTaskRemoved(i: Intent?) { if (!logging) { trace("Closed: app swiped away"); stopSelf() } }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -373,6 +388,7 @@ class RideService : Service(), LocationListener {
     /** Saves the ride and lets go of the cameras and the GPS. It doesn't stop a camera that is still recording. */
     fun end() = h.post {
         if (logging) {
+            endedAt = SystemClock.elapsedRealtime()
             event("Ride ended")
             logging = false
             out?.close(); out = null

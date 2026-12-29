@@ -31,7 +31,7 @@ class MainActivity : Activity() {
     private lateinit var share: Button; private lateinit var msg: TextView; private lateinit var battery: Button
     private lateinit var clocks: Button; private lateinit var good: Button; private lateinit var update: Button
     private lateinit var home: ScrollView; private lateinit var setup: ScrollView; private lateinit var setBox: LinearLayout
-    private lateinit var addFirst: Button; private lateinit var setMsg: TextView; private lateinit var pre: Button
+    private lateinit var addFirst: Button; private lateinit var setMsg: TextView; private lateinit var pre: Button; private lateinit var close: Button
     private var shown = ""
 
     private fun settings(open: Boolean) {
@@ -68,7 +68,7 @@ class MainActivity : Activity() {
         gps = text(16f, mute); col.put(gps, 4)
         update = button("") { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(newUrl))) }.apply { visibility = View.GONE }; col.put(update)
         rec = Button(this).apply { textSize = 34f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-            stateListAnimator = null; setOnClickListener { withService { it.toggle() } } }
+            stateListAnimator = null; setOnClickListener { if (RideService.me == null) startAgain() else withService { it.toggle() } } }
         col.put(rec, 24, dp(220), dp(220))
         timer = text(44f, ink, true).apply { gravity = Gravity.CENTER }; col.put(timer, 14)
         sub = text(16f, mute).apply { gravity = Gravity.CENTER }; col.put(sub, 2)
@@ -78,6 +78,7 @@ class MainActivity : Activity() {
         end = button("End ride and save GPX", true) { confirmEnd() }; col.put(end, 18)
         msg = text(15f, gold).apply { gravity = Gravity.CENTER }; col.put(msg)
         share = button("Share last GPX") { shareLast() }; col.put(share)
+        close = button("Close app") { closeApp() }; col.put(close)
         box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; col.put(box, 0)
         addFirst = button("+ Add camera") { addCamera() }; col.put(addFirst, 14)
         battery = button("Let it run with the screen off") { openSettings() }; col.put(battery)
@@ -208,18 +209,19 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         RideService.recover(this)
-        if (!closed && RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide()
+        RideService.awaySince = 0
+        if (!RideService.ended && RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide()
         ui.post(refresh)
     }
-    override fun onPause() { super.onPause(); ui.removeCallbacks(refresh); stopScan() }
-    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); closed = false }
-    private var closed = false
+    override fun onPause() { super.onPause(); RideService.awaySince = SystemClock.elapsedRealtime(); ui.removeCallbacks(refresh); stopScan() }
+    private fun startAgain() { RideService.endedAt = 0; RideService.message = ""; if (RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide() else askPermissions() }
+    private fun closeApp() { RideService.me?.end(); finishAndRemoveTask() }
 
     private fun confirmEnd() {
         val busy = RideService.me?.cams?.any { it.recording } == true
         AlertDialog.Builder(this).setTitle("End the ride?")
             .setMessage(if (busy) "A camera is still recording. Ending the ride saves the GPX but does not stop the camera." else "This saves the GPX and switches GPS off.")
-            .setPositiveButton("End ride") { _, _ -> closed = true; RideService.me?.end() }
+            .setPositiveButton("End ride") { _, _ -> RideService.me?.end() }
             .setNegativeButton("Keep riding", null).show()
     }
     private fun shareLast() {
@@ -295,12 +297,13 @@ class MainActivity : Activity() {
         val live = cams.filter { it.ready }; val on = cams.count { it.recording }
         val log = s?.logging == true
         val stop = s?.isRecording() == true
-        rec.show(if (stop) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC")
+        rec.show(if (stop) "STOP" else if (log && live.isEmpty()) "GPS ON" else if (s == null) "START" else "REC")
         rec.isEnabled = stop || !(log && live.isEmpty())
         val look = "${on > 0}${log && live.isEmpty()}"
         if (look != recLook) { recLook = look; rec.background = shape(if (on > 0 || log && live.isEmpty()) Color.parseColor("#2B0B10") else red, if (on > 0) red else ink, 200, 8) }
         timer.show(if (log) hms(SystemClock.elapsedRealtime() - s!!.logSince) else "00:00:00")
         sub.show(if (log) "%.1f km · %d GPS points · %d recording".format(s!!.metres / 1000, s.points, on)
+            else if (s == null) "Everything is off. START connects your cameras and GPS"
             else if (cams.isEmpty()) "No cameras added: REC records GPS only" else "${live.size} of ${cams.size} cameras ready")
         val l = s?.fix
         val age = l?.let { (SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos) / 1_000_000_000 }
@@ -316,7 +319,8 @@ class MainActivity : Activity() {
         msg.show(RideService.message)
         msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
         setMsg.show(RideService.message); setMsg.visibility = msg.visibility
-        addFirst.visibility = if (cams.isEmpty() && !log) View.VISIBLE else View.GONE
+        close.visibility = if (log) View.GONE else View.VISIBLE
+        addFirst.visibility = if (s != null && cams.isEmpty() && !log) View.VISIBLE else View.GONE
         battery.visibility = if (log || getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
         val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.clock}${it.ready}${it.recording}${it.erasing}$log${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); setBox.removeAllViews()
