@@ -72,5 +72,5 @@ jobs:
       - run: |
           V=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts)
           mv app.apk SBA-Cam-GPS-$V.apk
-          gh release create "android-v$V" "SBA-Cam-GPS-$V.apk" --prerelease --target "$GITHUB_SHA" --title "SBA Cam GPS $V (test)" --notes "Test version. Android 10 or newer. Coming from 0.3 or older: uninstall that one first, just this once." || gh release upload "android-v$V" "SBA-Cam-GPS-$V.apk" --clobber
+          gh release create "android-v$V" "SBA-Cam-GPS-$V.apk" --prerelease --target "$GITHUB_SHA" --title "SBA Cam GPS $V (test)" --notes-file android/RELEASE_NOTES.md || gh release upload "android-v$V" "SBA-Cam-GPS-$V.apk" --clobber
         env: { GH_TOKEN: "${{ github.token }}" }
