@@ -226,6 +226,12 @@ class RideService : Service(), LocationListener {
         shutter(c, !c.recording)
     }
     private fun shutter(c: GoPro, on: Boolean) { watch.asked(c.device.address, on, SystemClock.elapsedRealtime()); c.shutter(on) }
+    /** Never during a ride, and never while anything records. */
+    fun eraseCard(c: GoPro) = h.post {
+        if (logging || cams.any { it.recording && it.ready }) { message = "End the ride and stop the cameras first. Nothing was erased"; return@post }
+        message = "Erasing the SD card in ${c.label}. Leave the camera on"
+        c.eraseCard { message = it }
+    }
     fun hilight(c: GoPro) = h.post { c.hilight(); event("${c.label}: HiLight") }
 
     private fun changed(c: GoPro, e: String?) {

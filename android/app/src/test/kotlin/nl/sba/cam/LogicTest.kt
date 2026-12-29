@@ -165,6 +165,13 @@ class LogicTest {
         assertEquals(emptyList<Any>(), run(Watch(), 0, 100, speed = null, gps = null) { emptyList() })
     }
 
+    @Test fun onlyErasesListedModels() {
+        fun info(vararg model: Int) = b(0x3C, 0, model.size) + b(*model) + b(5) + "HERO?".toByteArray()
+        assertEquals("HERO13 Black", Erase.model(info(0, 0, 0, 65))); assertEquals("HERO9 Black", Erase.model(info(55)))
+        assertNull(Erase.model(info(0, 0, 0, 66))); assertNull(Erase.model(info(1, 0, 0, 65)))
+        assertNull(Erase.model(null)); assertNull(Erase.model(b(0x3C, 2))); assertNull(Erase.model(b(0x3C, 0, 4, 0, 0, 65))); assertNull(Erase.model(b(0x41, 0, 1, 65)))
+    }
+
     @Test fun versions() {
         assertTrue(Version.newer("0.10", "0.9")); assertTrue(Version.newer("0.4.1", "0.4")); assertFalse(Version.newer("0.4", "0.4")); assertFalse(Version.newer("0.3", "0.4"))
     }

@@ -168,6 +168,23 @@ object RideFile {
     }
 }
 
+/** Erasing the card. Only for models that GoPro lists for this command, so the camera's own answer decides. */
+object Erase {
+    const val COMMAND = 0x41      // "Delete all files from the SD card by formatting it"
+    const val INFO = 0x3C
+    private val models = mapOf(55 to "HERO9 Black", 57 to "HERO10 Black", 58 to "HERO11 Black", 60 to "HERO11 Black Mini", 62 to "HERO12 Black", 65 to "HERO13 Black")
+
+    /** The model from a hardware info answer: [0x3C, 0, length, model number, ...]. Null unless it's one we may erase. */
+    fun model(p: ByteArray?): String? {
+        if (p == null || p.size < 4 || p[0].toInt() != INFO || p[1].toInt() != 0) return null
+        val n = p[2].toInt()
+        if (n !in 1..4 || p.size < 3 + n) return null
+        var v = 0L
+        for (i in 0 until n) v = v * 256 + (p[3 + i].toInt() and 0xFF)
+        return if (v > Int.MAX_VALUE) null else models[v.toInt()]
+    }
+}
+
 object Version {
     fun newer(a: String, b: String): Boolean {
         val x = a.split(".").map { it.toIntOrNull() ?: 0 }; val y = b.split(".").map { it.toIntOrNull() ?: 0 }

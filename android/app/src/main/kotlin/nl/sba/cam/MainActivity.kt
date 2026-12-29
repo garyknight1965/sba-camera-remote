@@ -164,6 +164,19 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Name for this camera").setMessage("This is the name you hear in your headset, such as HERO13.").setView(e)
             .setPositiveButton("Save") { _, _ -> withService { it.rename(c, e.text.toString().trim()) } }.setNegativeButton("Cancel", null).show()
     }
+    private fun eraseCard(c: GoPro) {
+        val v = c.status[Status.SPACE_KB]
+        val copied = CheckBox(this).apply { text = "I've copied everything I want to keep"; textSize = 16f }
+        val d = AlertDialog.Builder(this).setTitle("Erase the SD card in ${c.label}?")
+            .setMessage("This deletes ALL videos and photos on this camera's card, for good. You can't undo it." + (v?.let { "\n\nFree space now: %.0f GB".format(it / 1048576.0) } ?: ""))
+            .setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(copied) })
+            .setPositiveButton("Next") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Last check: ${c.label}").setMessage("Erase everything on this card now?")
+                    .setPositiveButton("Erase everything") { _, _ -> RideService.me?.eraseCard(c) }.setNegativeButton("Cancel", null).show() }
+            .setNegativeButton("Cancel", null).show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+        copied.setOnCheckedChangeListener { _, on -> d.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = on }
+    }
     private fun contact() {
         try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:Scottishbikerabroad@gmail.com?subject=" + Uri.encode("SBA Cam GPS ${BuildConfig.VERSION_NAME}")))) }
         catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "No email app found on this phone", Toast.LENGTH_LONG).show() }
@@ -287,7 +300,7 @@ class MainActivity : Activity() {
         setMsg.show(RideService.message); setMsg.visibility = msg.visibility
         addFirst.visibility = if (cams.isEmpty() && !log) View.VISIBLE else View.GONE
         battery.visibility = if (log || getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
-        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.clock}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.clock}${it.ready}${it.recording}${it.erasing}$log${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); setBox.removeAllViews()
             cams.forEach { box.put(camCard(it, s!!), 14); setBox.put(camSettings(it, s), 14) } }
     }
@@ -334,5 +347,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this@MainActivity).setTitle("Forget ${c.label}?").setMessage("You'll have to add it again to use it.")
                 .setPositiveButton("Forget") { _, _ -> s.forget(c) }.setNegativeButton("Cancel", null).show() }
         put(last, 6)
+        if (c.ready && c.gopro && !c.recording && s.logging == false) put(button(if (c.erasing) "Erasing…" else "Erase SD card") { eraseCard(c) }.apply {
+            textSize = 14f; minHeight = dp(44); setTextColor(Color.parseColor("#FF9A9C")); isEnabled = !c.erasing }, 6)
     }
 }

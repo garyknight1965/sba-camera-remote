@@ -1,17 +1,10 @@
-## New in 0.8
+## New in 0.9
 
-**Settings**
-- New **Settings** screen. The main screen now only has what you need on a ride: REC, GOOD BIT, End ride and your cameras.
-- Adding, renaming, pairing and forgetting cameras, setting clocks, spoken warnings and the camera log are all under **Settings**.
-- **Check for updates** button.
-- **Contact** button: Scottishbikerabroad@gmail.com
+- **Erase SD card**, under **Settings**, for the GoPro HERO9 to HERO13. It deletes everything on the card for good, so copy your footage first.
+  - You have to tick that you've copied everything, then confirm again.
+  - It's hidden during a ride and while the camera is recording.
+  - The app checks the camera's model first. Other cameras, such as the HERO (4K), Insta360 X3 and DJI, have to be formatted on the camera itself.
 
-**Also new since 0.5** (first released in 0.6)
-- Battery check when you press REC: it says which GoPro or DJI camera has 30% or less.
-- If a camera has lost its connection when you press STOP, the app tells you, and sends STOP again once the camera is back.
-
-There was no 0.7 release.
-
-**Good to know:** missed STOP hasn't been tried on real cameras yet. In two of the three automatic tests of this layout, the simulated phone's GPS stopped partway. The third passed with the same app code. Check that your GPS points keep counting on your first ride.
+**Good to know:** erasing hasn't been tried on a real camera yet. Try it first with a card that has nothing you need on it.
 
 Test version. Needs Android 10 or newer. Installs over 0.4 or newer: end your ride first, then download and open the file. Coming from 0.3 or older, uninstall that one first, just this once.

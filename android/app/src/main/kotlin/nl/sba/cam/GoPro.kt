@@ -72,10 +72,11 @@ class GoPro(
     private var latency = 60L
     private val noReply = Runnable { val r = reply; reply = null; r?.second?.invoke(null) }
 
-    private fun ask(p: ByteArray, f: (ByteArray?) -> Unit) {
+    private fun ask(p: ByteArray, wait: Long = 3000, f: (ByteArray?) -> Unit) {
         if (!ready) return f(null)
+        h.removeCallbacks(noReply)
         reply = p[0].toInt() to f
-        h.postDelayed(noReply, 3000)
+        h.postDelayed(noReply, wait)
         write(CMD, p)
     }
 
@@ -126,6 +127,30 @@ class GoPro(
             }, target - latency - w)
         }
         readClock(now, false, { _, _ -> send(false) }, { send(false) })
+    }
+
+    // ---- erase the SD card
+    @Volatile var erasing = false; private set
+    private var erased: ((String) -> Unit)? = null
+    private fun eraseDone(text: String) { val f = erased; erased = null; erasing = false; clockBusy = false; f?.invoke(text); changed(this, null) }
+
+    /** Asks the camera what it is, then erases once. Never repeats the command: if the answer gets lost, Gary has to look. */
+    fun eraseCard(done: (String) -> Unit) {
+        if (!ready || !gopro || recording || clockBusy || erasing) return done("$label is busy. Nothing was erased")
+        erasing = true; clockBusy = true; erased = done   // clockBusy keeps the clock check from taking the answer
+        changed(this, null)
+        ask(byteArrayOf(Erase.INFO.toByte())) { p ->
+            if (!erasing) return@ask
+            if (Erase.model(p) == null) return@ask eraseDone("$label can't be erased from here. Use Format SD Card on the camera. Nothing was erased")
+            if (recording) return@ask eraseDone("$label is recording. Nothing was erased")
+            trace("$label: erase SD card sent")
+            ask(byteArrayOf(Erase.COMMAND.toByte()), 60_000) { r ->
+                val code = r?.getOrNull(1)?.toInt()
+                trace("$label: erase answer $code")
+                eraseDone(when (code) { 0 -> "$label: SD card erased"; null -> "$label didn't answer. Check its SD card on the camera"
+                    else -> "$label refused to erase the card ($code). Use Format SD Card on the camera" })
+            }
+        }
     }
 
     private val opTimeout = Runnable { drop("Camera stopped answering") }
@@ -201,6 +226,7 @@ class GoPro(
         ready = false; busy = false; discovering = false
         stopScan()
         reply = null; clockBusy = false; clock = ""; clockTries = 0
+        if (erasing) eraseDone("Lost connection to $label while erasing. Check its SD card on the camera")
         queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
@@ -428,7 +454,7 @@ class GoPro(
     }
 
     fun shutter(on: Boolean) {
-        if (!ready) return
+        if (!ready || erasing) return
         if (insta) {
             write(INSTA_W, Insta.shutter(on))
             enqueue {   // only reached when the camera took the command
