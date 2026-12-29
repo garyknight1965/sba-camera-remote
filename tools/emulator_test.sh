@@ -27,7 +27,7 @@ sleep 3; adb exec-out screencap -p > shots/2-recording.png
 adb shell input keyevent KEYCODE_SLEEP; sleep 2
 adb shell dumpsys power | grep -E "mWakefulness=" | head -1
 adb shell dumpsys battery unplug
-for i in $(seq 1 60); do adb emu geo fix $(awk "BEGIN{printf \"%.5f\", 5.91+$i*0.0003}") 51.9800 >/dev/null; sleep 1; done
+for i in $(seq 1 60); do adb emu geo fix $(awk "BEGIN{printf \"%.5f\", 5.91+$i*0.0005}") 51.9800 >/dev/null; sleep 1; done
 adb shell dumpsys activity services $P | grep -E "isForeground|types=" | head -3
 adb shell dumpsys power | grep -E "mWakefulness=" | head -1
 echo "--- location while the screen is off"; adb shell dumpsys location | grep -iE "nl.sba|power|gps provider|last location|enabled|started|battery|throttl" | head -40 || true
