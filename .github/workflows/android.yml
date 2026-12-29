@@ -62,8 +62,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shots, path: shots }
-      - if: always()   # TEMP
-        run: python3 -c "import base64,glob,io;from PIL import Image;[print('IMG',f,(lambda b:(Image.open(f).convert('RGB').resize((432,960)).save(b,'JPEG',quality=60),base64.b64encode(b.getvalue()).decode())[1])(io.BytesIO())) for f in sorted(glob.glob('shots/*.png'))]"
   release:
     needs: screen-off-test
     if: github.ref == 'refs/heads/android-app'
