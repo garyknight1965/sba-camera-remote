@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.12/SBA-Cam-GPS-0.12.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.13/SBA-Cam-GPS-0.13.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.12).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.13).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.12.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.12/SBA-Cam-GPS-0.12.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.13.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.13/SBA-Cam-GPS-0.13.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -52,14 +52,27 @@ With no cameras added, **REC** records GPS only.
 
 The main screen only has what you need on a ride. Renaming, pairing and forgetting cameras, clocks, warnings and the camera log are under **Settings**.
 
+### Handlebar button
+
+A small Bluetooth button works the cameras with your gloves on and the phone's screen off. **One press** is REC or STOP, **two presses** is GOOD BIT, and a **long press** tells you what each camera is doing. You need a button that uses [BTHome](https://bthome.io), such as a Shelly BLU Button, with encryption switched off. Selfie and music remotes don't work. Tap **Settings → Handlebar button → Set up** and press the button. Not yet tried with a real button.
+
+### Start by itself
+
+**Settings → Start by itself when I ride off** starts the cameras once you're moving. It's off until you switch it on. You choose the speed, how long you have to ride that fast, and how long you have to stand still before it may start again after a STOP. Open the app before you set off. It never stops the cameras. Not yet tried on a real ride.
+
+### Android Auto
+
+The app has an Android Auto screen with **Record**, **Good bit** and up to four cameras. **You won't see it on your bike or in your car yet:** Android Auto only accepts this kind of app when it's installed from Google Play, and SBA Cam isn't there yet.
+
 ### Erase an SD card
 
 **Settings → Erase SD card** formats the card in a GoPro HERO9 to HERO13. **It deletes everything on the card for good, so copy your footage first.** You have to confirm twice, and the button is hidden during a ride and while the camera records. The HERO (4K), X3 and DJI cameras have to be formatted on the camera itself. Not yet tried on a real camera, so try it first with a card that has nothing you need on it.
 
-### Warnings in your headset
+### What you hear in your headset
 
 The app says these out loud, and your music goes quieter for a moment. You can switch them off under **Settings → Spoken warnings**.
 
+- **It worked:** after **REC** and **STOP**, how many cameras really started or stopped. The X3 can't report back, so for that one you only hear that the command was sent.
 - A camera stopped by itself, didn't start, or lost its connection.
 - **Battery:** at 20% and 10%, and at 30% or less when you press **REC**.
 - **Missing camera:** one of your cameras isn't connected when you press **REC**. Each is named once per ride.
