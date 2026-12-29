@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.9/SBA-Cam-GPS-0.9.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.10/SBA-Cam-GPS-0.10.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.9).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.10).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.9.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.9/SBA-Cam-GPS-0.9.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.10.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.10/SBA-Cam-GPS-0.10.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -41,8 +41,9 @@ Close the web app, GoPro Quik, DJI Mimo and the Insta360 app first. Each camera 
 
 1. Tap **+ Add camera** and choose your camera. Once you have one, the button is under **Settings**. The first time with a GoPro, put it in pairing mode: **Preferences → Connections → Connect Device → GoPro Quik App**. With a DJI, switch on Wireless Connection and tap **Allow** on the camera.
 2. Before you ride, tap **Settings → Set camera clocks to GPS time** so the GoPro footage lines up in the edit. If the phone has no GPS fix yet, it uses the phone's own time.
-3. Tap **REC**. Every connected camera starts, and so does the GPS track. You can now lock the phone. Tap **GOOD BIT** to tag a moment in the GoPros and in the GPX. **REC**, **GOOD BIT** and **End ride** are also in the notification.
-4. When you're finished, stop the cameras and tap **End ride and save GPX**. Ending the ride doesn't stop the cameras.
+3. Tap **Pre-ride check**. It says and shows each camera's battery, how much filming time is left on the card, which cameras aren't connected, and whether GPS is ready. The X3 doesn't report its battery or card, so check those yourself.
+4. Tap **REC**. Every connected camera starts, and so does the GPS track. You can now lock the phone. Tap **GOOD BIT** to tag a moment in the GoPros and in the GPX. **REC**, **GOOD BIT** and **End ride** are also in the notification.
+5. When you're finished, stop the cameras and tap **End ride and save GPX**. Ending the ride doesn't stop the cameras.
 
 With no cameras added, **REC** records GPS only.
 
@@ -58,6 +59,7 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 
 - A camera stopped by itself, didn't start, or lost its connection.
 - **Battery:** at 20% and 10%, and at 30% or less when you press **REC**.
+- **Missing camera:** one of your cameras isn't connected when you press **REC**. Each is named once per ride.
 - **Missed STOP:** a camera had lost its connection when you pressed **STOP**. The app sends STOP again once the camera is back. Not yet tried on real cameras.
 - The card is nearly full, a camera is running hot, or GPS is lost.
 - You're riding and nothing is recording, or you've been stopped for 10 minutes with a camera still recording.
