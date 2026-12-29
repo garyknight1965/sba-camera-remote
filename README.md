@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.8/SBA-Cam-GPS-0.8.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.9/SBA-Cam-GPS-0.9.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.8).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.9).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.8.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.8/SBA-Cam-GPS-0.8.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.9.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.9/SBA-Cam-GPS-0.9.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -47,6 +47,10 @@ Close the web app, GoPro Quik, DJI Mimo and the Insta360 app first. Each camera 
 With no cameras added, **REC** records GPS only.
 
 The main screen only has what you need on a ride. Renaming, pairing and forgetting cameras, clocks, warnings and the camera log are under **Settings**.
+
+### Erase an SD card
+
+**Settings → Erase SD card** formats the card in a GoPro HERO9 to HERO13. **It deletes everything on the card for good, so copy your footage first.** You have to confirm twice, and the button is hidden during a ride and while the camera records. The HERO (4K), X3 and DJI cameras have to be formatted on the camera itself. Not yet tried on a real camera, so try it first with a card that has nothing you need on it.
 
 ### Warnings in your headset
 
