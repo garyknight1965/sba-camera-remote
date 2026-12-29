@@ -228,4 +228,52 @@ class LogicTest {
         assertTrue(OtherApps.isCameraApp("GoPro Quik", "x")); assertTrue(OtherApps.isCameraApp("Quik", "com.gopro.smarty")); assertTrue(OtherApps.isCameraApp("DJI Mimo", "x"))
         assertFalse(OtherApps.isCameraApp("DJI Fly", "dji.go.v5")); assertFalse(OtherApps.isCameraApp("SBA Cam GPS", "nl.sba.cam"))
     }
+
+    private val x3on = Cam("x", "X3", true, true, true); private val hero = Cam("b", "Hero 4K", false, true, true, 70)
+
+    @Test fun saysThatItWorked() {
+        val c = Confirm(); assertNull(c.check(0, listOf(g())))
+        c.expect(listOf("a", "b", "x"), true, 1000)
+        assertNull(c.check(2000, listOf(g(), Cam("b", "Hero 4K", false, true, false), x3on)))
+        assertEquals("2 cameras recording. Start sent to X3", c.check(3000, listOf(g(), hero, x3on))); assertNull(c.check(4000, listOf(g(), hero, x3on)))
+        c.expect(listOf("a", "b"), true, 1000)
+        assertEquals("Only HERO13 recording", c.check(9000, listOf(g(), Cam("b", "Hero 4K", false, true, false))))
+        c.expect(listOf("a"), true, 1000); assertNull(c.check(9000, listOf(g(rec = false))))
+        c.expect(listOf("a"), false, 1000); assertEquals("HERO13 has stopped", c.check(1500, listOf(g(rec = false))))
+        c.expect(listOf("x"), true, 1000); assertEquals("Start sent to X3", c.check(1500, listOf(x3on)))
+        assertEquals("HERO13 is recording, battery 80 percent. Start was sent to X3. Hero 4K is not connected", Confirm.status(listOf(g(), x3on, Cam("b", "Hero 4K", false, false, false))))
+    }
+
+    @Test fun startsBySpeed() {
+        fun at(a: AutoStart, from: Int, to: Int, v: Float?, rec: Boolean = false, ready: Boolean = true, limit: Float = 8f) =
+            (from..to step 5).filter { a.check(1000L + it * 1000, v, rec, ready, limit) }
+        val a = AutoStart()
+        assertEquals(emptyList<Int>(), at(a, 0, 60, 3f)); assertEquals(listOf(75), at(a, 65, 200, 15f))
+        a.stopped(); assertEquals(emptyList<Int>(), at(a, 205, 500, 15f))                     // never undoes a STOP
+        assertEquals(emptyList<Int>(), at(a, 505, 600, 0f) + at(a, 605, 700, 15f))             // a traffic light isn't a break
+        assertEquals(emptyList<Int>(), at(a, 705, 1010, 0f)); assertEquals(listOf(1025), at(a, 1015, 1100, 15f))
+        assertEquals(emptyList<Int>(), at(AutoStart(), 0, 600, 30f, limit = 0f))               // off
+        assertEquals(emptyList<Int>(), at(AutoStart(), 0, 600, 30f, rec = true)); assertEquals(emptyList<Int>(), at(AutoStart(), 0, 600, null))
+        val late = AutoStart(); at(late, 0, 100, 15f, ready = false); assertEquals(listOf(105), at(late, 105, 200, 15f))
+    }
+
+    @Test fun handlebarButton() {
+        val m = BtHome.parse(b(0x44, 0x00, 7, 0x01, 100, 0x3A, 1))!!
+        assertEquals(7, m.packet); assertEquals(BtHome.PRESS, m.event); assertFalse(m.locked)
+        assertEquals(BtHome.DOUBLE, BtHome.parse(b(0x44, 0x02, 0xCA, 0x09, 0x3A, 0, 0x3A, 2))!!.event)
+        assertEquals(0, BtHome.parse(b(0x44, 0x00, 8, 0x01, 100))!!.event)
+        assertTrue(BtHome.parse(b(0x45, 1, 2, 3))!!.locked)
+        assertNull(BtHome.parse(null)); assertNull(BtHome.parse(b(0x20, 0x3A, 1))); assertEquals(0, BtHome.parse(b(0x44, 0x3A))!!.event)
+        val o = BtHome.Once(); fun p(n: Int?, e: Int) = BtHome.Msg(n, e, false)
+        assertEquals(listOf(1, 0, 1, 0, 2), listOf(o.take(p(1, 1), 1000), o.take(p(1, 1), 1400), o.take(p(2, 1), 1900), o.take(p(2, 1), 5000), o.take(p(3, 2), 6000)))
+        val q = BtHome.Once(); assertEquals(listOf(1, 0, 1), listOf(q.take(p(null, 1), 1000), q.take(p(null, 1), 2000), q.take(p(null, 1), 9000)))
+    }
+
+    @Test fun carTexts() {
+        assertEquals("Tap to connect", CarView.of(false, false, false, 0, emptyList()).record)
+        val v = CarView.of(true, true, true, 2, listOf(g(), x3on, Cam("b", "Hero 4K", false, false, false, 60)))
+        assertEquals("ON · tap to stop", v.record); assertEquals("2 marked", v.good)
+        assertEquals(listOf("Recording · 80%", "Start sent", "Not connected"), v.cams.map { it.text })
+        assertEquals("OFF · 1 of 1 ready", CarView.of(true, false, false, 0, listOf(g(rec = false))).record)
+    }
 }

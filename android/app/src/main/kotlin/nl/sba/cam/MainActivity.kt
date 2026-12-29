@@ -92,6 +92,8 @@ class MainActivity : Activity() {
         setMsg = text(15f, gold).apply { gravity = Gravity.CENTER }; set.put(setMsg)
         if (otherApps().isNotEmpty()) set.put(button("Close other camera apps") { closeOthers() })
         set.put(button("Spoken warnings") { warnings() })
+        set.put(button("Start by itself when I ride off") { autoStart() })
+        set.put(button("Handlebar button") { handlebar() })
         set.put(button("Share camera log") { shareLog() })
         set.put(button("Check for updates") { Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show(); lookForUpdate(true) })
         set.put(button("Contact: Scottishbikerabroad@gmail.com") { contact() }.apply { textSize = 15f })
@@ -129,10 +131,10 @@ class MainActivity : Activity() {
 
     private fun warnings() {
         val s = RideService.settings(this)
-        val on = booleanArrayOf(s.getBoolean("speak", true), s.getBoolean("forgot", true))
+        val on = booleanArrayOf(s.getBoolean("speak", true), s.getBoolean("forgot", true), s.getBoolean("confirm", true))
         AlertDialog.Builder(this).setTitle("Warnings in your headset")
-            .setMultiChoiceItems(arrayOf("Say warnings out loud", "Tell me if I forget to record or to stop"), on) { _, i, v ->
-                s.edit().putBoolean(if (i == 0) "speak" else "forgot", v).apply()
+            .setMultiChoiceItems(arrayOf("Say warnings out loud", "Tell me if I forget to record or to stop", "Say when the cameras have started and stopped"), on) { _, i, v ->
+                s.edit().putBoolean(listOf("speak", "forgot", "confirm")[i], v).apply()
                 if (i == 0) withService { it.setSpeak(v) } }
             .setNeutralButton("Test voice") { _, _ -> withService { it.testVoice() } }
             .setPositiveButton("Done", null).show()
@@ -150,6 +152,45 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Tap Force stop, then go back", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${apps[i].second}"))) }
             .setNegativeButton("Done", null).show()
+    }
+    private fun autoStart() {
+        val s = RideService.settings(this); val n = intArrayOf(0, 20, 30, 50)
+        AlertDialog.Builder(this).setTitle("Start the cameras by themselves?")
+            .setSingleChoiceItems(n.map { if (it == 0) "Off" else "When I ride faster than $it km/h" }.toTypedArray(), n.indexOf(s.getInt("autostart", 0))) { d, i ->
+                s.edit().putInt("autostart", n[i]).apply(); d.dismiss()
+                if (i > 0) Toast.makeText(this, "Open SBA Cam before you set off. After STOP it waits until you've stood still for 5 minutes", Toast.LENGTH_LONG).show() }
+            .setNegativeButton("Cancel", null).show()
+    }
+    private fun handlebar() {
+        val s = RideService.settings(this)
+        val has = s.getString("button", null) != null
+        val d = AlertDialog.Builder(this).setTitle("Handlebar button")
+            .setMessage((if (has) "A button is set up.\n\n" else "") + "1 press: REC or STOP\n2 presses: GOOD BIT\nLong press: tells you what each camera is doing\n\n" +
+                "It works with the screen off. You need a Bluetooth button that uses BTHome, such as a Shelly BLU Button. Selfie and music remotes don't work.")
+            .setPositiveButton(if (has) "Use another button" else "Set up") { _, _ -> findButton() }.setNegativeButton("Close", null)
+        if (has) d.setNeutralButton("Remove") { _, _ -> s.edit().remove("button").apply(); RideService.me?.useButton() }
+        d.show()
+    }
+    private fun findButton() {
+        if (Build.VERSION.SDK_INT >= 31 && !RideService.allowed(this, BLUETOOTH_SCAN)) return askPermissions()
+        val sc = scanner() ?: run { Toast.makeText(this, "Switch Bluetooth on first", Toast.LENGTH_LONG).show(); return }
+        val d = AlertDialog.Builder(this).setTitle("Press your button now").setMessage("Listening…").setNegativeButton("Cancel", null).setOnDismissListener { stopScan() }.create()
+        val cb = object : ScanCallback() {
+            override fun onScanResult(t: Int, r: ScanResult) {
+                if (scan !== this) return
+                val m = BtHome.parse(r.scanRecord?.getServiceData(ParcelUuid.fromString(BtHome.SHORT))) ?: return
+                if (m.locked) return d.setMessage("Found a button with encryption on. Switch encryption off in the button's own app, then try again.")
+                if (m.event == 0) return
+                stopScan(); d.dismiss()
+                RideService.settings(this@MainActivity).edit().putString("button", r.device.address).apply()
+                withService { it.useButton() }
+                Toast.makeText(this@MainActivity, "Button found and saved", Toast.LENGTH_LONG).show()
+            }
+            override fun onScanFailed(e: Int) { d.setMessage("Bluetooth search failed ($e)") }
+        }
+        stopScan(); scan = cb
+        d.show()
+        sc.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), cb)
     }
     private fun x3Limit() {
         val s = RideService.settings(this)
@@ -209,11 +250,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         RideService.recover(this)
-        RideService.awaySince = 0
+        RideService.phoneOpen = true; RideService.awaySince = 0
         if (!RideService.ended && RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide()
         ui.post(refresh)
     }
-    override fun onPause() { super.onPause(); RideService.awaySince = SystemClock.elapsedRealtime(); ui.removeCallbacks(refresh); stopScan() }
+    override fun onPause() { super.onPause(); RideService.phoneOpen = false; RideService.awaySince = SystemClock.elapsedRealtime(); ui.removeCallbacks(refresh); stopScan() }
     private fun startAgain() { RideService.endedAt = 0; RideService.message = ""; if (RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide() else askPermissions() }
     private fun closeApp() { RideService.me?.end(); finishAndRemoveTask() }
 

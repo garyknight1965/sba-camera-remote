@@ -1,12 +1,10 @@
-## New in 0.12
+## New in 0.13
 
-The app no longer keeps running when you're finished.
+- **It tells you it worked.** After **REC** you hear, for example, "2 cameras recording. Start sent to X3", and after **STOP** that they have stopped. The app waits until the GoPros report it themselves. The X3 can't report back, so check its screen.
+- **Handlebar button**, also with the screen off. One press is REC or STOP, two presses is GOOD BIT, and a long press tells you what each camera is doing. You need a Bluetooth button that uses BTHome, such as a Shelly BLU Button. Selfie and music remotes don't work. Set it up under **Settings → Handlebar button**.
+- **Start by itself when you ride off**, from 20, 30 or 50 km/h. It's off until you switch it on under **Settings**. After you press STOP, it waits until you've stood still for 5 minutes. Open the app before you set off.
+- **Android Auto screen** with Record, Good bit and your cameras. **It doesn't show up on your bike yet:** Android Auto only accepts this kind of app when it's installed from Google Play.
 
-- **Close app** button on the main screen, whenever no ride is running. It switches off GPS and lets go of the cameras.
-- **After End ride** everything is off and stays off, also when you open the app again to share the ride. Tap **START** to connect the cameras and GPS again, then **REC** as usual. After half an hour the app opens as normal.
-- **Swiping the app away** closes it when no ride is running.
-- **Forgotten?** With no ride running, the app closes by itself 15 minutes after it leaves the screen.
-
-A running ride is never stopped by any of this: it goes on until you tap **End ride**.
+The handlebar button, starting by speed and the Android Auto screen haven't been tried on a real bike yet. Check that your cameras are recording before you rely on them.
 
 Test version. Needs Android 10 or newer. Installs over 0.4 or newer: end your ride first, then download and open the file. Coming from 0.3 or older, uninstall that one first, just this once.

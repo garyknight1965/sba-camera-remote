@@ -1,7 +1,7 @@
 name: Android app
 on:
   push:
-    branches: [android-app]
+    branches: [android-app, android-dev]   # android-dev is built and tested, but never released
 permissions:
   contents: write
 concurrency: android-app
@@ -64,6 +64,7 @@ jobs:
         with: { name: shots, path: shots }
   release:
     needs: screen-off-test
+    if: github.ref == 'refs/heads/android-app'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,91 @@
+package nl.sba.cam
+
+/** Starts the cameras by itself once the bike is really moving. No Android in here, so it can be tested. Times in ms, speeds in m/s. */
+class AutoStart {
+    private var fast = 0L; private var still = 0L
+    /** Once something has recorded, it's up to the rider again until a real break. So it never undoes a STOP. */
+    private var done = false
+
+    /** [limit] is the speed to start at, 0 for never. True means: start the cameras now. */
+    fun check(t: Long, speed: Float?, recording: Boolean, ready: Boolean, limit: Float): Boolean {
+        if (recording) { done = true; still = 0; fast = 0; return false }
+        if (speed == null) { fast = 0; still = 0; return false }
+        if (speed < 1f) { if (still == 0L) still = t else if (t - still >= BREAK) done = false } else still = 0
+        if (limit <= 0f || speed < limit) { fast = 0; return false }
+        if (fast == 0L) fast = t
+        if (done || !ready || t - fast < 10_000) return false
+        done = true
+        return true
+    }
+    /** STOP was pressed. */
+    fun stopped() { done = true; still = 0 }
+    companion object { const val BREAK = 5 * 60_000L }
+}
+
+/** Says that REC or STOP really worked, as soon as every camera has reported it. */
+class Confirm {
+    private var ids = emptySet<String>(); private var on = false; private var at = 0L
+    fun expect(ids: List<String>, on: Boolean, t: Long) { this.ids = ids.toSet(); this.on = on; at = t }
+
+    fun check(t: Long, cams: List<Cam>): String? {
+        if (ids.isEmpty()) return null
+        val l = cams.filter { it.id in ids }
+        fun ok(c: Cam) = c.ready && c.recording == on
+        if (!l.all { ok(it) } && t - at < 8000) return null
+        ids = emptySet()
+        val real = l.filter { !it.insta }; val good = real.filter { ok(it) }
+        // the X3 can't report back, so never claim that it records
+        val x3 = l.filter { it.insta && ok(it) }.takeIf { it.isNotEmpty() }?.let { "${if (on) "Start" else "Stop"} sent to ${PreRide.names(it.map { c -> c.name })}" }
+        val said = when {
+            good.isEmpty() -> null   // the warnings name the ones that failed
+            good.size < real.size -> if (on) "Only ${PreRide.names(good.map { it.name })} recording" else null
+            good.size == 1 -> "${good[0].name} ${if (on) "is recording" else "has stopped"}"
+            else -> "${good.size} cameras ${if (on) "recording" else "stopped"}"
+        }
+        return listOfNotNull(said, x3).joinToString(". ").ifEmpty { null }
+    }
+
+    companion object {
+        /** The answer to a long press on the handlebar button. */
+        fun status(cams: List<Cam>): String = if (cams.isEmpty()) "No cameras added" else cams.joinToString(". ") { c ->
+            if (!c.ready) "${c.name} is not connected"
+            else if (c.insta) if (c.recording) "Start was sent to ${c.name}" else "${c.name} is connected"
+            else "${c.name} is ${if (c.recording) "recording" else "not recording"}" + (c.battery?.takeIf { it > 0 }?.let { ", battery $it percent" } ?: "") }
+    }
+}
+
+/** Bluetooth buttons that speak BTHome version 2 (bthome.io), such as the Shelly BLU Button. They broadcast a press, there's no connection to lose. */
+object BtHome {
+    const val SHORT = "0000fcd2-0000-1000-8000-00805f9b34fb"
+    const val PRESS = 1; const val DOUBLE = 2; const val LONG = 4
+    /** event is 0 when no button was pressed. packet counts up with each new message, null when the button doesn't send it. */
+    class Msg(val packet: Int?, val event: Int, val locked: Boolean)
+
+    // bytes per value, for everything that can come before the button (0x3A)
+    private fun size(id: Int) = when (id) { 0x04, 0x05, 0x0A, 0x0B -> 3; 0x02, 0x03, 0x06, 0x07, 0x08, 0x0C, 0x0D, 0x0E, 0x12, 0x13, 0x14 -> 2; in 0x00..0x2F -> 1; else -> 0 }
+
+    fun parse(d: ByteArray?): Msg? {
+        if (d == null || d.isEmpty() || (d[0].toInt() and 0xE0) != 0x40) return null
+        if (d[0].toInt() and 1 != 0) return Msg(null, 0, true)
+        var i = 1; var packet: Int? = null; var event = 0
+        while (i + 1 < d.size) {
+            val id = d[i].toInt() and 0xFF
+            if (id == 0x3A) { if (event == 0) event = d[i + 1].toInt() and 0xFF; i += 2; continue }
+            val n = size(id); if (n == 0) break
+            if (id == 0) packet = d[i + 1].toInt() and 0xFF
+            i += 1 + n
+        }
+        return Msg(packet, event, false)
+    }
+
+    /** One press is broadcast many times: this lets each press through once. */
+    class Once {
+        private var packet: Int? = null; private var event = 0; private var at = 0L
+        fun take(m: Msg, t: Long): Int {
+            if (m.event == 0) return 0
+            val same = at > 0 && if (m.packet != null) m.packet == packet && t - at < 60_000 else m.event == event && t - at < 3000
+            packet = m.packet; event = m.event; at = t
+            return if (same) 0 else m.event
+        }
+    }
+}

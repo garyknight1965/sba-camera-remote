@@ -4,6 +4,7 @@ import android.Manifest.permission.*
 import android.annotation.SuppressLint
 import android.app.*
 import android.bluetooth.*
+import android.bluetooth.le.*
 import android.content.*
 import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.content.pm.ServiceInfo
@@ -38,6 +39,9 @@ class RideService : Service(), LocationListener {
         val ended get() = endedAt > 0 && SystemClock.elapsedRealtime() - endedAt < 30 * 60_000L
         /** When the app left the screen (elapsedRealtime), 0 while it's visible. */
         @Volatile var awaySince = 0L
+        /** Open on Android Auto, and open on the phone. */
+        @Volatile var inCar = false
+        @Volatile var phoneOpen = false
         private const val IDLE = 15 * 60_000L
 
         fun allowed(c: Context, p: String) = c.checkSelfPermission(p) == PERMISSION_GRANTED
@@ -111,6 +115,9 @@ class RideService : Service(), LocationListener {
     private var prev: Location? = null
     private var noteText = ""
     private val watch = Watch()
+    private val confirm = Confirm()
+    private val auto = AutoStart()
+    private var autoAt = 0L
     private var speaker: Speaker? = null
     private var lastTick = 0L
     private var born = 0L
@@ -125,13 +132,13 @@ class RideService : Service(), LocationListener {
     }
 
     private val tick = object : Runnable {
-        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); warn(); h.postDelayed(this, 5000) }
+        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); warn(); byItself(); keepButton(); h.postDelayed(this, 5000) }
     }
 
     /** Nothing is running and nobody is looking: let go of GPS and the cameras. Never during a ride. */
     private fun idle(): Boolean {
         val a = awaySince
-        if (logging || a == 0L || SystemClock.elapsedRealtime() - a < IDLE || cams.any { it.erasing }) return false
+        if (logging || inCar || a == 0L || SystemClock.elapsedRealtime() - a < IDLE || cams.any { it.erasing }) return false
         trace("Closed by itself: no ride for 15 minutes"); stopSelf(); return true
     }
     /** The app was swiped away. A ride carries on, anything else stops. */
@@ -159,7 +166,7 @@ class RideService : Service(), LocationListener {
         val f = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondWatch, f, null, h, RECEIVER_EXPORTED)
         else registerReceiver(bondWatch, f, null, h)
-        h.post { if (settings(this).getBoolean("speak", true)) speaker = Speaker(this); restore() }
+        h.post { if (settings(this).getBoolean("speak", true)) speaker = Speaker(this); restore(); useButton() }
         h.post(tick)
     }
 
@@ -202,13 +209,21 @@ class RideService : Service(), LocationListener {
         val s = settings(this)
         val l = fix?.takeIf { age(it) < 10_000 }
         val gps = if (logging) minOf(fix?.let { age(it) } ?: Long.MAX_VALUE, t - logSince) else null
-        val said = watch.check(t, cams.map { seen(it) }, l?.let { if (it.hasSpeed()) it.speed else null }, gps, s.getInt("x3limit", 45), s.getBoolean("forgot", true))
+        val said = watch.check(t, seen(), l?.let { if (it.hasSpeed()) it.speed else null }, gps, s.getInt("x3limit", 45), s.getBoolean("forgot", true))
         val again = watch.resend.toList()
         said.forEach { warning(it) }
+        confirm.check(t, seen())?.let { if (s.getBoolean("confirm", true)) tell(it) }
         cams.filter { it.device.address in again }.forEach { event("${it.label}: STOP sent again"); trace("${it.label}: STOP sent again"); it.shutter(false) }
     }
+    fun seen() = cams.map { seen(it) }
     private fun seen(c: GoPro) = Cam(c.device.address, c.label, c.insta, c.ready, c.recording, c.status[Status.BATTERY],
         c.status[Status.VIDEO_LEFT], c.status[Status.HOT] == 1L, if (c.insta) used(c) else 0)
+    /** Good news: shown and said, without the buzz of a warning. */
+    private fun tell(text: String) {
+        message = SimpleDateFormat("HH:mm", Locale.US).format(Date()) + "  " + text
+        trace("Said: $text")
+        if (settings(this).getBoolean("speak", true)) speaker?.say(text)
+    }
     private fun warning(text: String) {
         message = SimpleDateFormat("HH:mm", Locale.US).format(Date()) + "  " + text
         trace("Warning: $text")
@@ -275,6 +290,7 @@ class RideService : Service(), LocationListener {
     fun disconnect(c: GoPro) = h.post { c.disconnect() }
     fun one(c: GoPro) = h.post {
         if (!c.recording) { startLog(); watch.atStart(listOf(seen(c))).forEach { warning(it) } }
+        confirm.expect(listOf(c.device.address), !c.recording, SystemClock.elapsedRealtime())
         shutter(c, !c.recording)
     }
     private fun shutter(c: GoPro, on: Boolean) { watch.asked(c.device.address, on, SystemClock.elapsedRealtime()); c.shutter(on) }
@@ -307,11 +323,18 @@ class RideService : Service(), LocationListener {
 
     /** The big button: all cameras together. Without cameras it only starts the GPS log. */
     fun toggle() = h.post {
-        val live = cams.filter { it.ready }
         val rec = isRecording()
+        // pressed just as the cameras started by themselves: that was meant as REC, not as STOP
+        if (rec && autoAt > 0 && SystemClock.elapsedRealtime() - autoAt < 5000) tell("Already recording") else all(!rec, if (rec) "STOP pressed" else "REC pressed")
+    }
+    private fun all(on: Boolean, why: String) {
+        val live = cams.filter { it.ready }
+        val rec = !on
         val newRide = !logging
         if (!logging) startLog()
-        event(if (rec) "STOP pressed" else "REC pressed")
+        event(why)
+        if (rec) auto.stopped()
+        confirm.expect(live.filter { it.recording == rec || it.insta }.map { it.device.address }, on, SystemClock.elapsedRealtime())
         // the X3 can't say whether it records (a new battery, say), so it always gets the command
         live.forEach { if (it.recording == rec || it.insta) shutter(it, !rec) }
         val away = cams.filter { !it.ready && it.recording }
@@ -326,6 +349,52 @@ class RideService : Service(), LocationListener {
             if (rec) VibrationEffect.createWaveform(longArrayOf(0, 60, 60, 60), -1) else VibrationEffect.createOneShot(120, -1))
         note()
         if (rec) warn()
+    }
+
+    // ---- start by itself when the ride begins
+    private fun byItself() {
+        val t = SystemClock.elapsedRealtime()
+        val v = fix?.takeIf { age(it) < 10_000 && it.hasSpeed() }?.speed
+        val ready = cams.any { it.ready } && cams.none { it.erasing }
+        if (!auto.check(t, v, isRecording(), ready, settings(this).getInt("autostart", 0) / 3.6f)) return
+        autoAt = t
+        trace("Started by speed"); tell("Starting the cameras"); all(true, "Started by speed")
+    }
+
+    // ---- Bluetooth button on the handlebar. It broadcasts its presses, so this only has to listen, also with the screen off
+    private var ear: ScanCallback? = null
+    private var earSince = 0L
+    private val once = BtHome.Once()
+    fun useButton() { h.post { deaf(); listen() } }
+    private fun ears() = adapter()?.takeIf { it.isEnabled }?.bluetoothLeScanner
+    private fun deaf() { val e = ear ?: return; ear = null; try { ears()?.stopScan(e) } catch (_: Exception) {} }
+    private fun listen() {
+        val addr = settings(this).getString("button", null) ?: return
+        if (Build.VERSION.SDK_INT >= 31 && !allowed(this, BLUETOOTH_SCAN)) return
+        val e = object : ScanCallback() {
+            override fun onScanResult(t: Int, r: ScanResult) {
+                val m = BtHome.parse(r.scanRecord?.getServiceData(ParcelUuid.fromString(BtHome.SHORT))) ?: return
+                h.post { if (ear === this && me != null) pressed(once.take(m, SystemClock.elapsedRealtime())) }
+            }
+            override fun onScanFailed(code: Int) { h.post { if (ear === this) { ear = null; trace("Handlebar button: search failed ($code)") } } }
+        }
+        try {
+            val s = ears() ?: return
+            ear = e; earSince = SystemClock.elapsedRealtime()
+            // a press is only on the air for a second or so, too short for the slower ways of listening
+            s.startScan(listOf(ScanFilter.Builder().setDeviceAddress(addr).build()),
+                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), e)
+        } catch (x: Exception) { ear = null; trace("Handlebar button: $x") }
+    }
+    /** Android slows a search down after ten minutes, and Bluetooth may have been off, so start afresh now and then. */
+    private fun keepButton() {
+        if (settings(this).getString("button", null) == null) return
+        if (ear == null || SystemClock.elapsedRealtime() - earSince > 8 * 60_000) { deaf(); listen() }
+    }
+    private fun pressed(e: Int) {
+        if (e == 0) return
+        trace("Handlebar button: $e")
+        when (e) { BtHome.PRESS -> toggle(); BtHome.DOUBLE -> mark(); BtHome.LONG -> tell(Confirm.status(seen())) }
     }
 
     // ---- clocks: GPS time once there has been a fix, else phone time
@@ -425,7 +494,7 @@ class RideService : Service(), LocationListener {
         try { getSystemService(LocationManager::class.java).removeUpdates(this) } catch (_: Exception) {}
         try { unregisterReceiver(bondWatch) } catch (_: Exception) {}
         h.removeCallbacks(tick)
-        h.post { speaker?.close(); cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
+        h.post { deaf(); speaker?.close(); cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
         wake?.let { if (it.isHeld) it.release() }
         getSystemService(NotificationManager::class.java).cancel(1)
         super.onDestroy()

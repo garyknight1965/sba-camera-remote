@@ -44,6 +44,7 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null
 XY=$(adb shell cat /sdcard/ui.xml | python3 -c 'import re,sys; m=re.search(r"text=\"Settings\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", sys.stdin.read()); a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
 adb shell input tap $XY; sleep 2; adb exec-out screencap -p > shots/5-settings.png
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q "Spoken warnings"
+adb shell dumpsys package $P | grep -q "androidx.car.app.CarAppService" || { echo "Android Auto service missing"; exit 1; }
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q 'text="START"'
 # an older ride can be shared without its start and finish
@@ -52,7 +53,12 @@ taptext() { # finds a button by (part of) its text, in any case
   XY=$(adb shell cat /sdcard/ui.xml | T="$1" python3 -c 'import os,re,sys; m=re.search(r"text=\"[^\"]*"+re.escape(os.environ["T"])+r"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", sys.stdin.read(), re.I); assert m, "not on screen: "+os.environ["T"]; a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
   echo "tap $1 at $XY"; adb shell input tap $XY; sleep 2
 }
-taptext "Settings"; taptext "Share an older ride"; adb exec-out screencap -p > shots/6-rides.png
+taptext "Settings"
+for N in "Start by itself" "Handlebar button"; do adb shell input swipe 500 1800 500 700 600; sleep 1; done
+taptext "Start by itself"; adb exec-out screencap -p > shots/10-autostart.png; taptext "faster than 30"
+taptext "Handlebar button"; adb exec-out screencap -p > shots/11-button.png; taptext "Close"
+adb shell input swipe 500 500 500 2200 200; adb shell input swipe 500 500 500 2200 200; sleep 1
+taptext "Share an older ride"; adb exec-out screencap -p > shots/6-rides.png
 taptext "SBA ride"; adb exec-out screencap -p > shots/7-share.png; taptext "Trim and share"; sleep 3
 adb exec-out screencap -p > shots/8-trimmed.png
 mkdir -p trimmed; adb pull "/sdcard/Download/SBA Cam/." trimmed/

@@ -37,5 +37,18 @@
             android:name=".RideService"
             android:exported="false"
             android:foregroundServiceType="location|connectedDevice" />
+        <!-- Android Auto. In a real vehicle it only shows when the app comes from Google Play -->
+        <service
+            android:name=".CarService"
+            android:exported="true"
+            android:icon="@drawable/ic_app"
+            android:label="SBA Cam">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.IOT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <meta-data android:name="androidx.car.app.minCarApiLevel" android:value="1" />
     </application>
 </manifest>
