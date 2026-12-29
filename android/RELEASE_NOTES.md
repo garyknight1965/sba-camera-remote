@@ -1,10 +1,9 @@
-## New in 0.9
+## New in 0.10
 
-- **Erase SD card**, under **Settings**, for the GoPro HERO9 to HERO13. It deletes everything on the card for good, so copy your footage first.
-  - You have to tick that you've copied everything, then confirm again.
-  - It's hidden during a ride and while the camera is recording.
-  - The app checks the camera's model first. Other cameras, such as the HERO (4K), Insta360 X3 and DJI, have to be formatted on the camera itself.
+- **Pre-ride check** button on the main screen, until you press REC. It says and shows each camera's battery, how much filming time is left on the card, which cameras aren't connected, and whether GPS is ready. The X3 doesn't report its battery or card, so check those yourself.
+- **Missing camera at REC:** the app says which of your cameras isn't connected when you press REC. Each camera is named once per ride, so one you left at home doesn't nag.
+- **Fixed:** the update button could offer an older version instead of the newest one.
 
-**Good to know:** erasing hasn't been tried on a real camera yet. Try it first with a card that has nothing you need on it.
+**Good to know:** the pre-ride check and missing-camera warning haven't been tried on real cameras yet.
 
 Test version. Needs Android 10 or newer. Installs over 0.4 or newer: end your ride first, then download and open the file. Coming from 0.3 or older, uninstall that one first, just this once.

@@ -83,6 +83,7 @@ class RideService : Service(), LocationListener {
     private val watch = Watch()
     private var speaker: Speaker? = null
     private var lastTick = 0L
+    private var born = 0L
     @Volatile var marks = 0; private set
 
     private val bondWatch = object : BroadcastReceiver() {
@@ -109,7 +110,7 @@ class RideService : Service(), LocationListener {
         if (canBluetooth(this)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         try { startForeground(1, build("Getting ready"), type) }
         catch (e: Exception) { message = "Android wouldn't start the ride service: ${e.message}"; stopSelf(); return }
-        me = this
+        me = this; born = SystemClock.elapsedRealtime()
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sbacam:ride").apply { acquire() }
         try {
@@ -175,6 +176,18 @@ class RideService : Service(), LocationListener {
         if (settings(this).getBoolean("speak", true)) speaker?.say(text)
         speaker?.problem?.takeIf { it.isNotEmpty() }?.let { message += "\n$it" }
         getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 100, 200), -1))
+    }
+    /** Before you set off: battery, card and connection of every camera, out loud and on the screen. */
+    fun preRide() { h.removeCallbacks(preRideNow); h.post(preRideNow) }
+    private val preRideNow: Runnable = Runnable { preRideCheck() }
+    private fun preRideCheck() {
+        if (logging) return
+        if (cams.any { !it.ready } && SystemClock.elapsedRealtime() - born < 15_000) {   // just opened: let the cameras connect first
+            message = "Connecting to your cameras…"; h.postDelayed(preRideNow, 2000); return
+        }
+        val l = PreRide.report(cams.map { seen(it) }, fix?.let { age(it) < 10_000 } == true)
+        message = l.joinToString("\n"); trace("Pre-ride check: " + l.joinToString("; "))
+        if (settings(this).getBoolean("speak", true)) l.forEach { speaker?.say(it) }
     }
     fun setSpeak(on: Boolean) = h.post {
         if (on && speaker == null) speaker = Speaker(this)
@@ -257,13 +270,19 @@ class RideService : Service(), LocationListener {
     fun toggle() = h.post {
         val live = cams.filter { it.ready }
         val rec = isRecording()
+        val newRide = !logging
         if (!logging) startLog()
         event(if (rec) "STOP pressed" else "REC pressed")
         // the X3 can't say whether it records (a new battery, say), so it always gets the command
         live.forEach { if (it.recording == rec || it.insta) shutter(it, !rec) }
         val away = cams.filter { !it.ready && it.recording }
         if (rec) away.forEach { watch.asked(it.device.address, false, SystemClock.elapsedRealtime()); event("${it.label}: missed STOP, not connected") }
-        else { away.forEach { watch.dropStop(it.device.address) }; watch.atStart(live.map { seen(it) }).forEach { warning(it) } }
+        else { away.forEach { watch.dropStop(it.device.address) }
+            val gone = watch.missing(cams.map { seen(it) }, newRide)?.also { event(it) }
+            val say = listOfNotNull(gone) + watch.atStart(live.map { seen(it) })
+            say.forEach { warning(it) }
+            if (say.size > 1) message = say.joinToString("\n")
+        }
         getSystemService(Vibrator::class.java)?.vibrate(
             if (rec) VibrationEffect.createWaveform(longArrayOf(0, 60, 60, 60), -1) else VibrationEffect.createOneShot(120, -1))
         note()

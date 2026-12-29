@@ -4,6 +4,33 @@ package nl.sba.cam
 class Cam(val id: String, val name: String, val insta: Boolean, val ready: Boolean, val recording: Boolean,
     val battery: Long? = null, val secondsLeft: Long? = null, val hot: Boolean = false, val usedMs: Long = 0)
 
+/** What the pre-ride check says: the verdict first, then one line per camera. */
+object PreRide {
+    private fun time(s: Long): String { val h = s / 3600; val m = s / 60 % 60
+        val a = if (h == 1L) "1 hour" else "$h hours"; val b = if (m == 1L) "1 minute" else "$m minutes"
+        return if (h == 0L) b else if (m == 0L) a else "$a $b" }
+    fun names(l: List<String>) = if (l.size < 2) l.joinToString() else l.dropLast(1).joinToString() + " and " + l.last()
+
+    fun report(cams: List<Cam>, gps: Boolean): List<String> {
+        var bad = !gps; var unknown = false
+        val lines = cams.map { c ->
+            if (!c.ready) { bad = true; "${c.name} is not connected" }
+            else if (c.insta) { unknown = true; val m = c.usedMs / 60_000
+                "${c.name} is connected. Check its battery and card yourself" + if (m > 0) ". It has filmed for $m minutes on this battery" else "" }
+            else {
+                val b = c.battery?.takeIf { it > 0 }; val s = c.secondsLeft
+                if (b == null || s == null) unknown = true
+                val low = b != null && b <= 30; val full = s != null && s < 1800
+                if (low || full || c.hot) bad = true
+                c.name + (if (b == null) " battery unknown" else " battery $b percent") + (if (low) ", that's low" else "") +
+                    (if (s == null) ", card unknown" else ", room for ${time(s)}") + (if (full) ", that's not much" else "") + if (c.hot) ". It is running hot" else ""
+            }
+        }
+        val verdict = if (bad) "Not ready yet" else if (unknown) "Nearly ready" else "Ready to ride"
+        return listOf(verdict) + lines + if (gps) "GPS is ready" else "No GPS yet"
+    }
+}
+
 /** Decides what to say in the headset. No Android in here, so it can be tested. Times are in ms and only ever go up. */
 class Watch {
     private class Mem {
@@ -40,6 +67,15 @@ class Watch {
         val m = mem.getOrPut(c.id) { Mem() }
         m.battery = minOf(m.battery, step(c.battery!!))   // so the normal warning doesn't repeat it straight away
         "${c.name} battery is only ${c.battery} percent"
+    }
+
+    private val missingTold = HashSet<String>()
+    /** Cameras that REC can't reach. Each is named once per ride, so one left at home doesn't nag. */
+    fun missing(cams: List<Cam>, newRide: Boolean): String? {
+        if (newRide) missingTold.clear()
+        cams.filter { it.ready }.forEach { missingTold.remove(it.id) }
+        val l = cams.filter { !it.ready && missingTold.add(it.id) }.map { it.name }
+        return if (l.isEmpty()) null else PreRide.names(l) + if (l.size == 1) " is not connected" else " are not connected"
     }
 
     /**

@@ -31,7 +31,7 @@ class MainActivity : Activity() {
     private lateinit var share: Button; private lateinit var msg: TextView; private lateinit var battery: Button
     private lateinit var clocks: Button; private lateinit var good: Button; private lateinit var update: Button
     private lateinit var home: ScrollView; private lateinit var setup: ScrollView; private lateinit var setBox: LinearLayout
-    private lateinit var addFirst: Button; private lateinit var setMsg: TextView
+    private lateinit var addFirst: Button; private lateinit var setMsg: TextView; private lateinit var pre: Button
     private var shown = ""
 
     private fun settings(open: Boolean) {
@@ -72,6 +72,7 @@ class MainActivity : Activity() {
         col.put(rec, 24, dp(220), dp(220))
         timer = text(44f, ink, true).apply { gravity = Gravity.CENTER }; col.put(timer, 14)
         sub = text(16f, mute).apply { gravity = Gravity.CENTER }; col.put(sub, 2)
+        pre = button("Pre-ride check") { withService { it.preRide() } }; col.put(pre, 14)
         good = button("GOOD BIT") { withService { it.mark() } }.apply { textSize = 24f; minHeight = dp(76); background = shape(Color.parseColor("#1F6FEB"), line, 12) }
         col.put(good, 14)
         end = button("End ride and save GPX", true) { confirmEnd() }; col.put(end, 18)
@@ -104,16 +105,12 @@ class MainActivity : Activity() {
     private fun lookForUpdate(asked: Boolean = false) = Thread {
         var ok = false
         try {
-            val c = java.net.URL("https://api.github.com/repos/garyknight1965/sba-camera-remote/releases?per_page=10").openConnection()
+            val c = java.net.URL("https://api.github.com/repos/garyknight1965/sba-camera-remote/releases?per_page=100").openConnection()
             c.connectTimeout = 8000; c.readTimeout = 8000
             val all = org.json.JSONArray(c.getInputStream().bufferedReader().use { it.readText() })
-            for (i in 0 until all.length()) {
-                val r = all.getJSONObject(i); val v = r.getString("tag_name")
-                if (!v.startsWith("android-v") || !Version.newer(v.removePrefix("android-v"), BuildConfig.VERSION_NAME)) continue
-                val a = r.getJSONArray("assets"); if (a.length() == 0) continue
-                newUrl = a.getJSONObject(0).getString("browser_download_url"); newName = v.removePrefix("android-v")
-                break
-            }
+            val files = (0 until all.length()).map { all.getJSONObject(it) }.filter { it.getJSONArray("assets").length() > 0 }
+                .associate { it.getString("tag_name") to it.getJSONArray("assets").getJSONObject(0).getString("browser_download_url") }
+            Version.latest(files.keys.toList(), BuildConfig.VERSION_NAME)?.let { newUrl = files.getValue("android-v$it"); newName = it }
             ok = true
         } catch (_: Exception) {}
         if (asked) ui.post { if (!isFinishing && !isDestroyed) tellUpdate(ok) }
@@ -290,6 +287,7 @@ class MainActivity : Activity() {
         gps.show(when { s == null -> "GPS off"; l == null -> "Waiting for GPS (works best outside)"
             age!! > 10 -> "GPS lost ${age}s ago"; else -> "GPS OK, about ${l.accuracy.toInt()} m" })
         gps.setTextColor(if (l != null && age!! <= 10) Color.parseColor("#4CD28A") else gold)
+        pre.visibility = if (log || cams.isEmpty()) View.GONE else View.VISIBLE
         good.visibility = if (log) View.VISIBLE else View.GONE
         if (newName.isNotEmpty() && !log) { update.show("Get version $newName"); update.visibility = View.VISIBLE } else update.visibility = View.GONE
         end.visibility = if (log) View.VISIBLE else View.GONE

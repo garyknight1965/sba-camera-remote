@@ -176,6 +176,29 @@ class LogicTest {
         assertTrue(Version.newer("0.10", "0.9")); assertTrue(Version.newer("0.4.1", "0.4")); assertFalse(Version.newer("0.4", "0.4")); assertFalse(Version.newer("0.3", "0.4"))
     }
 
+    @Test fun offersTheNewestVersion() {
+        val tags = listOf("signing-key", "android-v0.8", "android-v0.6", "android-v0.5", "android-v0.10", "android-v0.9", "android-v0.4")
+        assertEquals("0.10", Version.latest(tags, "0.6")); assertEquals("0.10", Version.latest(tags, "0.9")); assertNull(Version.latest(tags, "0.10"))
+    }
+
+    @Test fun preRideCheck() {
+        val x3 = Cam("x", "X3", true, true, false, usedMs = 1_200_000); val off = Cam("b", "Hero 4K", false, false, false, 80, 9000)
+        assertEquals(listOf("Ready to ride", "HERO13 battery 80 percent, room for 2 hours 30 minutes", "GPS is ready"), PreRide.report(listOf(g(rec = false)), true))
+        assertEquals(listOf("Nearly ready", "X3 is connected. Check its battery and card yourself. It has filmed for 20 minutes on this battery", "GPS is ready"), PreRide.report(listOf(x3), true))
+        assertEquals(listOf("Not ready yet", "HERO13 battery 25 percent, that's low, room for 10 minutes, that's not much", "Hero 4K is not connected", "No GPS yet"),
+            PreRide.report(listOf(g(rec = false, bat = 25, left = 600), off), false))
+        assertEquals("HERO13 battery unknown, card unknown", PreRide.report(listOf(g(bat = 0, left = null)), true)[1])
+    }
+
+    @Test fun missingCameraAtRec() {
+        val w = Watch(); val off = Cam("b", "Hero 4K", false, false, false); val x = Cam("x", "X3", true, false, false)
+        assertEquals("Hero 4K and X3 are not connected", w.missing(listOf(g(), off, x), true))
+        assertNull(w.missing(listOf(g(), off, x), false))
+        assertNull(w.missing(listOf(g(), Cam("b", "Hero 4K", false, true, false), x), false))
+        assertEquals("Hero 4K is not connected", w.missing(listOf(g(), off, x), false))
+        assertEquals("Hero 4K is not connected", w.missing(listOf(g(), off), true))
+    }
+
     @Test fun otherCameraApps() {
         assertTrue(OtherApps.isCameraApp("GoPro Quik", "x")); assertTrue(OtherApps.isCameraApp("Quik", "com.gopro.smarty")); assertTrue(OtherApps.isCameraApp("DJI Mimo", "x"))
         assertFalse(OtherApps.isCameraApp("DJI Fly", "dji.go.v5")); assertFalse(OtherApps.isCameraApp("SBA Cam GPS", "nl.sba.cam"))
