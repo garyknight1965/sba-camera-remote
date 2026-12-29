@@ -168,6 +168,37 @@ object RideFile {
     }
 }
 
+/** Takes the start and finish out of a ride made by RideFile, so a shared file doesn't lead to the front door. */
+object Trim {
+    private val spot = Regex("lat=\"(-?[0-9.]+)\" lon=\"(-?[0-9.]+)\"")
+    private fun at(l: String) = spot.find(l)?.let { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }
+    fun metres(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
+        val k = Math.cos(Math.toRadians((a.first + b.first) / 2))
+        return 111_320 * Math.hypot(a.first - b.first, (a.second - b.second) * k)
+    }
+
+    /**
+     * Drops everything within [radius] metres of where the ride started or finished, also when it only passed by later.
+     * Uses the first and last ten points, because the very first fix can be off. Null when nothing would be left.
+     */
+    fun gpx(text: String, radius: Double = 500.0): String? {
+        val lines = text.lines()
+        val pts = lines.filter { it.startsWith("<trkpt") }.mapNotNull { at(it) }
+        val near = pts.take(10) + pts.takeLast(10)
+        fun hide(l: String): Boolean { val p = at(l) ?: return true; return near.any { metres(it, p) < radius } }
+        val out = StringBuilder(); var open = false; var left = 0
+        for (l in lines) when {
+            l.startsWith("<trkpt") -> if (hide(l)) { if (open) out.append("</trkseg>\n"); open = false }
+                else { if (!open) out.append("<trkseg>\n"); open = true; left++; out.append(l).append('\n') }
+            l.startsWith("<trkseg") || l.startsWith("</trkseg") -> { if (open) out.append("</trkseg>\n"); open = false }
+            l.startsWith("<wpt") -> if (!hide(l)) out.append(l).append('\n')
+            l.startsWith("<!--") || l.isEmpty() -> {}
+            else -> out.append(l).append('\n')
+        }
+        return if (left < 2) null else out.toString()
+    }
+}
+
 /** Erasing the card. Only for models that GoPro lists for this command, so the camera's own answer decides. */
 object Erase {
     const val COMMAND = 0x41      // "Delete all files from the SD card by formatting it"

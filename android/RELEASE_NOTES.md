@@ -1,9 +1,9 @@
-## New in 0.10
+## New in 0.11
 
-- **Pre-ride check** button on the main screen, until you press REC. It says and shows each camera's battery, how much filming time is left on the card, which cameras aren't connected, and whether GPS is ready. The X3 doesn't report its battery or card, so check those yourself.
-- **Missing camera at REC:** the app says which of your cameras isn't connected when you press REC. Each camera is named once per ride, so one you left at home doesn't nag.
-- **Fixed:** the update button could offer an older version instead of the newest one.
+- **Late camera:** if a camera connects while the others are already recording, the app says it's connected but not recording. Tap **Record** on that camera to start it.
+- **Trim before sharing:** sharing a GPX now offers **Trim and share**. It makes a copy without everything within 500 m of where you started and finished. Your full ride stays on the phone.
+- **Share an older ride**, under **Settings**, lists every ride the app has saved.
 
-**Good to know:** the pre-ride check and missing-camera warning haven't been tried on real cameras yet.
+**Good to know:** trimming makes it harder to find your front door, not impossible. Someone with many of your trimmed rides could still work out the area. The late-camera warning hasn't been tried on real cameras yet.
 
 Test version. Needs Android 10 or newer. Installs over 0.4 or newer: end your ride first, then download and open the file. Coming from 0.3 or older, uninstall that one first, just this once.

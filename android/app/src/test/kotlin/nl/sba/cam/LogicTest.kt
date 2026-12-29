@@ -199,6 +199,31 @@ class LogicTest {
         assertEquals("Hero 4K is not connected", w.missing(listOf(g(), off), true))
     }
 
+    @Test fun trimHidesStartAndFinish() {
+        // 5 km east, then back past the start (home) and 3 km west
+        val lon = (0..100).map { 5.9 + it * 0.00073 } + (1..160).map { 5.973 - it * 0.00073 }
+        val l = sequenceOf(RideFile.event(1000, 52.0, 5.9, "REC pressed"), RideFile.event(1500, null, null, "early")) +
+            lon.asSequence().mapIndexed { i, x -> RideFile.point(2000L + i * 1000, 52.0, x, 10.0, 14f, 5f) } + sequenceOf(RideFile.event(60000, 52.0, 5.95, "GOOD BIT 1"))
+        val full = RideFile.toGpx(l, "Ride"); val cut = Trim.gpx(full)!!
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(cut.byteInputStream())
+        val p = doc.getElementsByTagName("trkpt"); assertTrue(p.length in 150..250)
+        for (i in 0 until p.length) { val e = p.item(i) as org.w3c.dom.Element; val here = e.getAttribute("lat").toDouble() to e.getAttribute("lon").toDouble()
+            assertTrue(Trim.metres(here, 52.0 to 5.9) >= 500 && Trim.metres(here, 52.0 to lon.last()) >= 500) }
+        assertEquals(2, doc.getElementsByTagName("trkseg").length)
+        assertEquals(1, doc.getElementsByTagName("wpt").length); assertFalse(cut.contains("early"))
+        assertNull(Trim.gpx(RideFile.toGpx((0..50).asSequence().map { RideFile.point(it * 1000L, 52.0, 5.9, null, null, null) }, "Home")))
+    }
+
+    @Test fun lateCameraIsMentionedOnce() {
+        fun late(ready: Boolean, rec: Boolean = false) = Cam("b", "Hero 4K", false, ready, rec, 80)
+        val w = Watch()
+        assertEquals(listOf(40 to "Hero 4K is connected but not recording"), run(w, 0, 200) { listOf(g(), late(it >= 30)) })
+        val started = Watch(); run(started, 0, 30) { listOf(g(), late(it >= 30)) }; started.asked("b", true, 1_031_000)
+        assertEquals(emptyList<Any>(), run(started, 35, 100) { listOf(g(), late(true, true)) })
+        val before = Watch(); assertEquals(emptyList<Any>(), run(before, 0, 60) { listOf(g(rec = false), late(true)) })
+        val x = Watch(); assertEquals("X3 is connected. Check if it is recording", run(x, 0, 60) { listOf(g(), Cam("x", "X3", true, it >= 20, false)) }.single().second)
+    }
+
     @Test fun otherCameraApps() {
         assertTrue(OtherApps.isCameraApp("GoPro Quik", "x")); assertTrue(OtherApps.isCameraApp("Quik", "com.gopro.smarty")); assertTrue(OtherApps.isCameraApp("DJI Mimo", "x"))
         assertFalse(OtherApps.isCameraApp("DJI Fly", "dji.go.v5")); assertFalse(OtherApps.isCameraApp("SBA Cam GPS", "nl.sba.cam"))

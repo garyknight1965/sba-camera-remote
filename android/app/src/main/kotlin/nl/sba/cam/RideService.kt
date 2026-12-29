@@ -43,6 +43,36 @@ class RideService : Service(), LocationListener {
             if (me == null && live(c).exists() && export(c)) message = "Your last ride wasn't ended, so I saved it: $lastFileName"
         }
 
+        /** Every ride this app has saved, newest first. Android only shows an app its own files. */
+        fun rides(c: Context): List<Pair<Uri, String>> = try {
+            val l = ArrayList<Pair<Uri, String>>()
+            c.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?", arrayOf("%/SBA Cam/%", "%.gpx"),
+                "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { q ->
+                while (q.moveToNext()) l += ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, q.getLong(0)) to q.getString(1) }
+            l
+        } catch (_: Exception) { emptyList() }
+
+        private fun save(c: Context, name: String, gpx: String): Uri {
+            val v = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/gpx+xml")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SBA Cam")
+            }
+            val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+            c.contentResolver.openOutputStream(uri)!!.use { it.write(gpx.toByteArray()) }
+            return uri
+        }
+
+        /** Saves a copy without the start and finish. The full ride stays as it is. Null when nothing would be left. */
+        fun trimmed(c: Context, ride: Uri, name: String): Uri? {
+            val gpx = Trim.gpx(c.contentResolver.openInputStream(ride)!!.bufferedReader().use { it.readText() }) ?: return null
+            val to = name.removeSuffix(".gpx") + TRIMMED
+            rides(c).filter { it.second == to }.forEach { c.contentResolver.delete(it.first, null, null) }
+            return save(c, to, gpx)
+        }
+        const val TRIMMED = " trimmed.gpx"
+
         private fun export(c: Context): Boolean {
             val f = live(c)
             val first = f.useLines { l -> l.firstOrNull { it.startsWith("P,") }?.split(",")?.get(1)?.toLongOrNull() }
@@ -50,13 +80,7 @@ class RideService : Service(), LocationListener {
             val name = "SBA ride " + SimpleDateFormat("yyyy-MM-dd HH.mm.ss", Locale.US).format(Date(first))
             return try {
                 val gpx = f.useLines { RideFile.toGpx(it, name) }
-                val v = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.gpx")
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/gpx+xml")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/SBA Cam")
-                }
-                val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
-                c.contentResolver.openOutputStream(uri)!!.use { it.write(gpx.toByteArray()) }
+                val uri = save(c, "$name.gpx", gpx)
                 f.delete()
                 lastFile = uri; lastFileName = "$name.gpx"
                 message = "Saved in Downloads/SBA Cam: $lastFileName"

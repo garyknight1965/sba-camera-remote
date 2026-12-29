@@ -37,6 +37,7 @@ class Watch {
         var wasRec = false; var lost = 0L; var lostTold = false
         var askedOn = 0L; var askedOff = 0L
         var stopAt = 0L; var stopTry = 0L; var stopTries = 0; var stopTold = 0; var readyAt = 0L   // a STOP not yet confirmed
+        var here = false; var lateAt = 0L   // connected while the others were already recording
         var battery = 100; var left = Long.MAX_VALUE; var hot = false; var used = 0L
     }
     private val mem = HashMap<String, Mem>()
@@ -84,9 +85,16 @@ class Watch {
      */
     fun check(t: Long, cams: List<Cam>, speed: Float?, gpsAge: Long?, usedLimit: Int, forgot: Boolean): List<String> {
         val say = ArrayList<String>(); val again = ArrayList<String>()
+        val filming = cams.any { it.recording }
         for (c in cams) {
             val m = mem.getOrPut(c.id) { Mem() }
             if (c.ready) {
+                if (!m.here) { m.here = true; m.lateAt = if (filming && !c.recording && !m.wasRec) t else 0 }
+                if (m.lateAt > 0) {
+                    if (!filming || c.recording || m.askedOn > 0 || m.stopAt > 0) m.lateAt = 0
+                    else if (t - m.lateAt >= 8000) { m.lateAt = 0   // first let it tell us what it's doing
+                        say += if (c.insta) "${c.name} is connected. Check if it is recording" else "${c.name} is connected but not recording" }
+                }
                 if (m.lostTold) say += if (c.insta && m.stopAt == 0L) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
                 m.lost = 0; m.lostTold = false
                 if (m.wasRec && !c.recording && m.stopAt == 0L && !(m.askedOff > 0 && t - m.askedOff < 15_000)) say += "${c.name} stopped recording"
@@ -116,11 +124,13 @@ class Watch {
                 if (c.hot && !m.hot) say += "${c.name} is running hot"
                 m.hot = c.hot
             } else if (m.stopAt > 0) {
-                m.readyAt = 0; m.stopTry = 0
+                m.here = false; m.lateAt = 0; m.readyAt = 0; m.stopTry = 0
                 val wait = when (m.stopTold) { 0 -> 0L; 1 -> 60_000L; 2 -> 300_000L; else -> Long.MAX_VALUE }
                 if (t - m.stopAt >= wait) { m.stopTold++; m.lostTold = true; say += "${c.name} missed the stop. It may still be recording" }
-            } else if (m.wasRec) {
-                if (m.lost == 0L) m.lost = t
+            } else {
+                m.here = false; m.lateAt = 0
+                if (!m.wasRec) {}
+                else if (m.lost == 0L) m.lost = t
                 else if (!m.lostTold && t - m.lost >= 20_000) { m.lostTold = true; say += "Lost connection to ${c.name}. Check its battery" }
             }
             if (c.insta) {

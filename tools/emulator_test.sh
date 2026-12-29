@@ -41,6 +41,16 @@ adb shell input tap $XY; sleep 2; adb exec-out screencap -p > shots/5-settings.p
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q "Spoken warnings"
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q 'text="REC"'
+# an older ride can be shared without its start and finish
+taptext() { # finds a button by (part of) its text, in any case
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  XY=$(adb shell cat /sdcard/ui.xml | T="$1" python3 -c 'import os,re,sys; m=re.search(r"text=\"[^\"]*"+re.escape(os.environ["T"])+r"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", sys.stdin.read(), re.I); assert m, "not on screen: "+os.environ["T"]; a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
+  echo "tap $1 at $XY"; adb shell input tap $XY; sleep 2
+}
+taptext "Settings"; taptext "Share an older ride"; adb exec-out screencap -p > shots/6-rides.png
+taptext "SBA ride"; adb exec-out screencap -p > shots/7-share.png; taptext "Trim and share"; sleep 3
+adb exec-out screencap -p > shots/8-trimmed.png
+mkdir -p trimmed; adb pull "/sdcard/Download/SBA Cam/." trimmed/
 rm -f shots/now.png
 adb logcat -d | grep -A15 "FATAL EXCEPTION" && exit 1 || true
 python3 - <<'PY'
@@ -52,5 +62,9 @@ gaps = [(b - a).total_seconds() for a, b in zip(t, t[1:])]
 lon = [float(x.get("lon")) for x in r.findall(".//g:trkpt", n)]
 print("points", len(t), "span", (t[-1] - t[0]).total_seconds(), "longest gap", max(gaps), "lon", min(lon), max(lon))
 print("events", [x.text for x in r.findall(".//g:wpt/g:name", n)])
+c = glob.glob("trimmed/* trimmed.gpx"); assert len(c) == 1, c
+q = [float(x.get("lon")) for x in E.parse(c[0]).getroot().findall(".//g:trkpt", n)]
+print("trimmed to", len(q), "points, lon", min(q), max(q))
+assert 2 <= len(q) < len(t) and min(q) > min(lon) + 0.0072 and max(q) < max(lon) - 0.0072
 assert len(t) >= 45 and max(gaps) < 10 and max(lon) > 5.927
 PY

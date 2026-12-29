@@ -86,6 +86,7 @@ class MainActivity : Activity() {
         set.put(top("Settings", button("Done", true) { settings(false) }.apply { setPadding(dp(18), 0, dp(18), 0) }), 0)
         setBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; set.put(setBox, 0)
         set.put(button("+ Add camera") { addCamera() }, 14)
+        set.put(button("Share an older ride") { olderRides() })
         clocks = button("Set camera clocks to GPS time") { withService { it.setClocks() } }; set.put(clocks)
         setMsg = text(15f, gold).apply { gravity = Gravity.CENTER }; set.put(setMsg)
         if (otherApps().isNotEmpty()) set.put(button("Close other camera apps") { closeOthers() })
@@ -222,7 +223,26 @@ class MainActivity : Activity() {
             .setNegativeButton("Keep riding", null).show()
     }
     private fun shareLast() {
-        val u = RideService.lastFile ?: return
+        share(RideService.lastFile ?: return, RideService.lastFileName)
+    }
+    private fun olderRides() {
+        val l = RideService.rides(this)
+        if (l.isEmpty()) { Toast.makeText(this, "No saved rides found. Rides from before a reinstall are still in Downloads/SBA Cam", Toast.LENGTH_LONG).show(); return }
+        AlertDialog.Builder(this).setTitle("Share an older ride").setItems(l.map { it.second.removeSuffix(".gpx") }.toTypedArray()) { _, i -> share(l[i].first, l[i].second) }
+            .setNegativeButton("Cancel", null).show()
+    }
+    private fun share(u: Uri, name: String) {
+        if (name.endsWith(RideService.TRIMMED)) return send(u)
+        AlertDialog.Builder(this).setTitle("Share this ride?")
+            .setMessage("$name\n\nThe full ride shows exactly where you started and finished. Trimming leaves out everything within 500 m of those two places.")
+            .setPositiveButton("Trim and share") { _, _ -> Thread {
+                val t = try { Result.success(RideService.trimmed(this, u, name)) } catch (e: Exception) { Result.failure(e) }
+                ui.post { if (!isFinishing && !isDestroyed) t.getOrNull()?.let { send(it) } ?: Toast.makeText(this,
+                    if (t.isSuccess) "Nothing left to share: the whole ride is within 500 m of its start or finish" else "Couldn't trim this ride", Toast.LENGTH_LONG).show() }
+            }.start() }
+            .setNeutralButton("Share full ride") { _, _ -> send(u) }.setNegativeButton("Cancel", null).show()
+    }
+    private fun send(u: Uri) {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/gpx+xml")
             .putExtra(Intent.EXTRA_STREAM, u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share GPX"))
     }
