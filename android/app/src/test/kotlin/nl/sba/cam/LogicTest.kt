@@ -109,6 +109,35 @@ class LogicTest {
         assertEquals(listOf("Lost connection to HERO13. Check its battery", "HERO13 is connected again"), said)
     }
 
+    @Test fun missedStopIsSentWhenTheCameraIsBack() {
+        val w = Watch(); run(w, 0, 20) { listOf(g()) }
+        run(w, 25, 25) { listOf(g(ready = false)) }
+        w.asked("a", false, 1_026_000); assertEquals(setOf("a"), w.owed)
+        val said = run(w, 30, 400) { listOf(g(ready = false)) }.map { it.second }
+        assertEquals(List(3) { "HERO13 missed the stop. It may still be recording" }, said)
+        assertEquals("HERO13 is connected again", run(w, 405, 405) { listOf(g()) }.single().second)
+        assertEquals(emptyList<String>(), w.resend)
+        run(w, 410, 410) { listOf(g()) }; assertEquals(listOf("a"), w.resend)
+        assertEquals("HERO13 has stopped now", run(w, 415, 500) { listOf(g(rec = false)) }.single().second)
+        assertTrue(w.owed.isEmpty() && w.resend.isEmpty())
+    }
+
+    @Test fun missedStopIsDroppedOrGivenUp() {
+        val w = Watch(); run(w, 0, 20) { listOf(g()) }; w.asked("a", false, 1_021_000); w.asked("a", true, 1_022_000)
+        run(w, 25, 100) { listOf(g()) }; assertTrue(w.owed.isEmpty() && w.resend.isEmpty())
+        w.asked("a", false, 1_100_000); w.dropStop("a"); assertTrue(w.owed.isEmpty())
+        w.asked("a", false, 1_100_000); var n = 0
+        val said = (105..200 step 5).flatMap { s -> run(w, s, s) { listOf(g()) }.also { n += w.resend.size } }.map { it.second }
+        assertEquals(3, n); assertEquals(listOf("HERO13 won't stop. Stop it by hand"), said)
+    }
+
+    @Test fun batteryCheckAtRec() {
+        val w = Watch(); val l = listOf(g(rec = false, bat = 18), Cam("b", "Hero 4K", false, true, false, 80), Cam("x", "X3", true, true, false))
+        assertEquals(listOf("HERO13 battery is only 18 percent"), w.atStart(l))
+        assertEquals(emptyList<Any>(), run(w, 0, 60) { listOf(g(bat = 18)) })
+        assertEquals("HERO13 battery 10 percent", run(w, 65, 90) { listOf(g(bat = 10)) }.single().second)
+    }
+
     @Test fun batteryAndCardOnceEach() {
         val said = run(Watch(), 0, 400) { listOf(g(bat = 25L - it / 20, left = 2100L - it * 4)) }.map { it.second }
         assertEquals(2, said.count { "battery" in it }); assertEquals(2, said.count { "card" in it })

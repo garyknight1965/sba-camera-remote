@@ -162,11 +162,13 @@ class RideService : Service(), LocationListener {
         val s = settings(this)
         val l = fix?.takeIf { age(it) < 10_000 }
         val gps = if (logging) minOf(fix?.let { age(it) } ?: Long.MAX_VALUE, t - logSince) else null
-        val list = cams.map { Cam(it.device.address, it.label, it.insta, it.ready, it.recording, it.status[Status.BATTERY],
-            it.status[Status.VIDEO_LEFT], it.status[Status.HOT] == 1L, if (it.insta) used(it) else 0) }
-        watch.check(t, list, l?.let { if (it.hasSpeed()) it.speed else null }, gps, s.getInt("x3limit", 45), s.getBoolean("forgot", true))
-            .forEach { warning(it) }
+        val said = watch.check(t, cams.map { seen(it) }, l?.let { if (it.hasSpeed()) it.speed else null }, gps, s.getInt("x3limit", 45), s.getBoolean("forgot", true))
+        val again = watch.resend.toList()
+        said.forEach { warning(it) }
+        cams.filter { it.device.address in again }.forEach { event("${it.label}: STOP sent again"); trace("${it.label}: STOP sent again"); it.shutter(false) }
     }
+    private fun seen(c: GoPro) = Cam(c.device.address, c.label, c.insta, c.ready, c.recording, c.status[Status.BATTERY],
+        c.status[Status.VIDEO_LEFT], c.status[Status.HOT] == 1L, if (c.insta) used(c) else 0)
     private fun warning(text: String) {
         message = SimpleDateFormat("HH:mm", Locale.US).format(Date()) + "  " + text
         trace("Warning: $text")
@@ -219,7 +221,10 @@ class RideService : Service(), LocationListener {
     fun forget(c: GoPro) = h.post { prefs().edit().remove(c.device.address).apply(); c.disconnect(); cams.remove(c); watch.forget(c.device.address) }
     fun reconnect(c: GoPro) = h.post { c.connect(false) }
     fun disconnect(c: GoPro) = h.post { c.disconnect() }
-    fun one(c: GoPro) = h.post { if (!c.recording) startLog(); shutter(c, !c.recording) }
+    fun one(c: GoPro) = h.post {
+        if (!c.recording) { startLog(); watch.atStart(listOf(seen(c))).forEach { warning(it) } }
+        shutter(c, !c.recording)
+    }
     private fun shutter(c: GoPro, on: Boolean) { watch.asked(c.device.address, on, SystemClock.elapsedRealtime()); c.shutter(on) }
     fun hilight(c: GoPro) = h.post { c.hilight(); event("${c.label}: HiLight") }
 
@@ -235,8 +240,12 @@ class RideService : Service(), LocationListener {
     /** GoPros say whether they record. The X3 doesn't, so it only counts when no GoPro is connected. */
     fun isRecording(): Boolean {
         val live = cams.filter { it.ready }
+        // every link is down: STOP still has to be possible, and is sent once a camera is back
+        if (live.isEmpty()) return cams.any { it.recording && it.device.address !in watch.owed }
         return (live.filter { !it.insta }.ifEmpty { live }).any { it.recording }
     }
+
+    fun stopOwed(c: GoPro) = c.device.address in watch.owed
 
     /** The big button: all cameras together. Without cameras it only starts the GPS log. */
     fun toggle() = h.post {
@@ -246,9 +255,13 @@ class RideService : Service(), LocationListener {
         event(if (rec) "STOP pressed" else "REC pressed")
         // the X3 can't say whether it records (a new battery, say), so it always gets the command
         live.forEach { if (it.recording == rec || it.insta) shutter(it, !rec) }
+        val away = cams.filter { !it.ready && it.recording }
+        if (rec) away.forEach { watch.asked(it.device.address, false, SystemClock.elapsedRealtime()); event("${it.label}: missed STOP, not connected") }
+        else { away.forEach { watch.dropStop(it.device.address) }; watch.atStart(live.map { seen(it) }).forEach { warning(it) } }
         getSystemService(Vibrator::class.java)?.vibrate(
             if (rec) VibrationEffect.createWaveform(longArrayOf(0, 60, 60, 60), -1) else VibrationEffect.createOneShot(120, -1))
         note()
+        if (rec) warn()
     }
 
     // ---- clocks: GPS time once there has been a fix, else phone time

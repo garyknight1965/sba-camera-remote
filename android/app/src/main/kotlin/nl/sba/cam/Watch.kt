@@ -9,6 +9,7 @@ class Watch {
     private class Mem {
         var wasRec = false; var lost = 0L; var lostTold = false
         var askedOn = 0L; var askedOff = 0L
+        var stopAt = 0L; var stopTry = 0L; var stopTries = 0; var stopTold = 0; var readyAt = 0L   // a STOP not yet confirmed
         var battery = 100; var left = Long.MAX_VALUE; var hot = false; var used = 0L
     }
     private val mem = HashMap<String, Mem>()
@@ -16,28 +17,59 @@ class Watch {
     private var rideStart = 0L; private var lastFast = 0L; private var rideTold = false
     private var lastMove = 0L; private var lastRec = 0L; private var recStart = 0L; private var parkTold = false
 
-    fun asked(id: String, on: Boolean, t: Long) { val m = mem.getOrPut(id) { Mem() }; if (on) { m.askedOn = t; m.askedOff = 0 } else { m.askedOff = t; m.askedOn = 0 } }
-    fun forget(id: String) { mem.remove(id) }
+    /** Cameras that were told to stop and haven't confirmed it. */
+    @Volatile var owed: Set<String> = emptySet(); private set
+    /** Cameras that check() wants the STOP sent to again. */
+    var resend: List<String> = emptyList(); private set
+
+    fun asked(id: String, on: Boolean, t: Long) {
+        val m = mem.getOrPut(id) { Mem() }
+        m.stopAt = 0
+        if (on) { m.askedOn = t; m.askedOff = 0 }
+        else { m.askedOff = t; m.askedOn = 0; m.stopAt = t; m.stopTry = t; m.stopTries = 0; m.stopTold = 0; m.readyAt = 0 }
+        count()
+    }
+    /** REC was pressed again, so a STOP that never arrived no longer counts. */
+    fun dropStop(id: String) { mem[id]?.stopAt = 0; count() }
+    fun forget(id: String) { mem.remove(id); count() }
+    private fun count() { owed = mem.filterValues { it.stopAt > 0 }.keys.toSet() }
+
+    private fun step(b: Long) = if (b <= 10) 10 else if (b <= 20) 20 else 100
+    /** Said when REC is pressed, while there is still time to swap a battery. */
+    fun atStart(cams: List<Cam>): List<String> = cams.filter { it.ready && !it.insta && (it.battery ?: 0) in 1..30 }.map { c ->
+        val m = mem.getOrPut(c.id) { Mem() }
+        m.battery = minOf(m.battery, step(c.battery!!))   // so the normal warning doesn't repeat it straight away
+        "${c.name} battery is only ${c.battery} percent"
+    }
 
     /**
      * speed in m/s, null when there is no fresh position. gpsAge = ms since the last position while logging, null when not logging.
      * usedLimit = minutes of filming before the X3 reminder, 0 for never.
      */
     fun check(t: Long, cams: List<Cam>, speed: Float?, gpsAge: Long?, usedLimit: Int, forgot: Boolean): List<String> {
-        val say = ArrayList<String>()
+        val say = ArrayList<String>(); val again = ArrayList<String>()
         for (c in cams) {
             val m = mem.getOrPut(c.id) { Mem() }
             if (c.ready) {
-                if (m.lostTold) say += if (c.insta) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
+                if (m.lostTold) say += if (c.insta && m.stopAt == 0L) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
                 m.lost = 0; m.lostTold = false
-                if (m.wasRec && !c.recording && !(m.askedOff > 0 && t - m.askedOff < 15_000)) say += "${c.name} stopped recording"
+                if (m.wasRec && !c.recording && m.stopAt == 0L && !(m.askedOff > 0 && t - m.askedOff < 15_000)) say += "${c.name} stopped recording"
+                if (m.stopAt > 0) {
+                    if (m.readyAt == 0L) m.readyAt = t
+                    if (!c.recording) {
+                        if (m.stopTold > 0) say += if (c.insta) "Stop sent to ${c.name}. Check its screen" else "${c.name} has stopped now"
+                        m.stopAt = 0
+                    } else if (t - m.readyAt >= 2000 && t - m.stopTry >= 8000) {   // first let it tell us what it's doing
+                        if (m.stopTries < 3) { m.stopTries++; m.stopTry = t; again += c.id }
+                        else { m.stopAt = 0; say += "${c.name} won't stop. Stop it by hand" }
+                    }
+                }
                 if (c.recording) m.askedOn = 0
                 else if (m.askedOn > 0 && t - m.askedOn >= 8000) { m.askedOn = 0; say += "${c.name} did not start recording" }
                 m.wasRec = c.recording
                 c.battery?.let { b ->
                     if (b > 30) m.battery = 100
-                    val step = if (b <= 10) 10 else if (b <= 20) 20 else 100
-                    if (b > 0 && step < m.battery) { m.battery = step; say += "${c.name} battery $b percent" }
+                    if (b > 0 && step(b) < m.battery) { m.battery = step(b); say += "${c.name} battery $b percent" }
                 }
                 if (c.recording) c.secondsLeft?.let { s ->
                     val min = s / 60
@@ -47,6 +79,10 @@ class Watch {
                 }
                 if (c.hot && !m.hot) say += "${c.name} is running hot"
                 m.hot = c.hot
+            } else if (m.stopAt > 0) {
+                m.readyAt = 0; m.stopTry = 0
+                val wait = when (m.stopTold) { 0 -> 0L; 1 -> 60_000L; 2 -> 300_000L; else -> Long.MAX_VALUE }
+                if (t - m.stopAt >= wait) { m.stopTold++; m.lostTold = true; say += "${c.name} missed the stop. It may still be recording" }
             } else if (m.wasRec) {
                 if (m.lost == 0L) m.lost = t
                 else if (!m.lostTold && t - m.lost >= 20_000) { m.lostTold = true; say += "Lost connection to ${c.name}. Check its battery" }
@@ -80,6 +116,7 @@ class Watch {
                 parkTold = true; say += "You've been stopped for 10 minutes and a camera is still recording"
             }
         }
+        resend = again; count()
         return say
     }
 }

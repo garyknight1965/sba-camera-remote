@@ -224,8 +224,9 @@ class MainActivity : Activity() {
         val cams = s?.cams ?: emptyList<GoPro>()
         val live = cams.filter { it.ready }; val on = cams.count { it.recording }
         val log = s?.logging == true
-        rec.show(if (s?.isRecording() == true) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC")
-        rec.isEnabled = !(log && live.isEmpty())
+        val stop = s?.isRecording() == true
+        rec.show(if (stop) "STOP" else if (log && live.isEmpty()) "GPS ON" else "REC")
+        rec.isEnabled = stop || !(log && live.isEmpty())
         val look = "${on > 0}${log && live.isEmpty()}"
         if (look != recLook) { recLook = look; rec.background = shape(if (on > 0 || log && live.isEmpty()) Color.parseColor("#2B0B10") else red, if (on > 0) red else ink, 200, 8) }
         timer.show(if (log) hms(SystemClock.elapsedRealtime() - s!!.logSince) else "00:00:00")
@@ -244,14 +245,14 @@ class MainActivity : Activity() {
         msg.show(RideService.message)
         msg.visibility = if (RideService.message.isEmpty()) View.GONE else View.VISIBLE
         battery.visibility = if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
-        val sig = cams.joinToString("|") { "${it.device.address}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.clock}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.clock}${it.ready}${it.recording}${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); cams.forEach { box.put(camCard(it, s!!), 14) } }
     }
 
     private fun camCard(c: GoPro, s: RideService) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = shape(card, line, 16); setPadding(dp(14), dp(12), dp(14), dp(14))
         put(text(20f, ink, true).apply { text = c.label }, 0)
-        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta) "Start sent" else "Recording") else if (c.recording) "Was recording · ${c.state}" else c.state }, 2)
+        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta) "Start sent" else "Recording") else if (c.recording) (if (s.stopOwed(c)) "Missed the stop, may still be recording · " else "Was recording · ") + c.state else c.state }, 2)
         if (c.ready && c.insta) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen. Filmed ${s.usedMinutes(c)} min on this battery" }, 4)
         if (c.ready && !c.insta) {
             val b = c.status[Status.BATTERY]; val g = c.status[Status.SPACE_KB]; val v = c.status[Status.VIDEO_LEFT]
