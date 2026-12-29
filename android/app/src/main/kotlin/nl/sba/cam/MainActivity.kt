@@ -90,6 +90,7 @@ class MainActivity : Activity() {
         if (otherApps().isNotEmpty()) set.put(button("Close other camera apps") { closeOthers() })
         set.put(button("Spoken warnings") { warnings() })
         set.put(button("Share camera log") { shareLog() })
+        set.put(button("Check for updates") { Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show(); lookForUpdate(true) })
         set.put(button("Contact: Scottishbikerabroad@gmail.com") { contact() }.apply { textSize = 15f })
         set.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
@@ -100,7 +101,8 @@ class MainActivity : Activity() {
 
     // ---- new version? Asks GitHub when the app opens; without a connection nothing happens
     @Volatile private var newName = ""; @Volatile private var newUrl = ""
-    private fun lookForUpdate() = Thread {
+    private fun lookForUpdate(asked: Boolean = false) = Thread {
+        var ok = false
         try {
             val c = java.net.URL("https://api.github.com/repos/garyknight1965/sba-camera-remote/releases?per_page=10").openConnection()
             c.connectTimeout = 8000; c.readTimeout = 8000
@@ -112,8 +114,19 @@ class MainActivity : Activity() {
                 newUrl = a.getJSONObject(0).getString("browser_download_url"); newName = v.removePrefix("android-v")
                 break
             }
+            ok = true
         } catch (_: Exception) {}
+        if (asked) ui.post { if (!isFinishing && !isDestroyed) tellUpdate(ok) }
     }.start()
+    private fun tellUpdate(ok: Boolean) {
+        val d = AlertDialog.Builder(this)
+        if (newName.isNotEmpty()) d.setTitle("Version $newName is ready")
+            .setMessage("You have ${BuildConfig.VERSION_NAME}. Download it, then open the file to install it over this one." +
+                if (RideService.me?.logging == true) " End the ride first: installing closes the app." else "")
+            .setPositiveButton("Download") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(newUrl))) }.setNegativeButton("Later", null)
+        else d.setMessage(if (ok) "You have the latest version (${BuildConfig.VERSION_NAME})." else "Couldn't check for updates. Is the phone online?").setPositiveButton("OK", null)
+        d.show()
+    }
 
     private fun warnings() {
         val s = RideService.settings(this)
