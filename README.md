@@ -8,10 +8,11 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.3/SBA-Cam-GPS-0.3.apk) |
-| **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro and Insta360 X3, no DJI |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.8/SBA-Cam-GPS-0.8.apk) |
+| **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
+| **Spoken warnings in your headset** | No | Yes |
 
 The [Android app](#android-app-sba-cam-gps) has its own section below. Everything else on this page is about the web app.
 
@@ -21,29 +22,42 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.3).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.8).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.3.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.3/SBA-Cam-GPS-0.3.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.8.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.8/SBA-Cam-GPS-0.8.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
 
-**Updating from an older test version:** end your ride first so the GPX is saved, then uninstall the old version and install the new one. Android refuses to install one test version over another, because each is signed with a different key. You'll need to add your cameras again. GPX files already saved in Downloads stay on the phone.
+**Updating:** the app looks for a new version when you open it, or tap **Settings → Check for updates**. End your ride first so the GPX is saved, then download and open the file. It installs over 0.4 or newer. Coming from 0.3 or older, uninstall that one first, just this once, and add your cameras again. GPX files already saved in Downloads stay on the phone.
 
 ### Use it
 
-Close the web app, GoPro Quik and the Insta360 app first. Each camera only takes one Bluetooth controller at a time.
+Close the web app, GoPro Quik, DJI Mimo and the Insta360 app first. Each camera only takes one Bluetooth controller at a time. **Settings → Close other camera apps** takes you to the right screen.
 
-1. Tap **+ Add camera** and choose your camera. The first time with a GoPro, put it in pairing mode: **Preferences → Connections → Connect Device → GoPro Quik App**.
-2. Before you ride, tap **Set camera clocks to GPS time** so the GoPro footage lines up in the edit. If the phone has no GPS fix yet, it uses the phone's own time.
-3. Tap **REC**. Every connected camera starts, and so does the GPS track. You can now lock the phone. **REC** and **End ride** are also in the notification.
+1. Tap **+ Add camera** and choose your camera. Once you have one, the button is under **Settings**. The first time with a GoPro, put it in pairing mode: **Preferences → Connections → Connect Device → GoPro Quik App**. With a DJI, switch on Wireless Connection and tap **Allow** on the camera.
+2. Before you ride, tap **Settings → Set camera clocks to GPS time** so the GoPro footage lines up in the edit. If the phone has no GPS fix yet, it uses the phone's own time.
+3. Tap **REC**. Every connected camera starts, and so does the GPS track. You can now lock the phone. Tap **GOOD BIT** to tag a moment in the GoPros and in the GPX. **REC**, **GOOD BIT** and **End ride** are also in the notification.
 4. When you're finished, stop the cameras and tap **End ride and save GPX**. Ending the ride doesn't stop the cameras.
 
 With no cameras added, **REC** records GPS only.
+
+The main screen only has what you need on a ride. Renaming, pairing and forgetting cameras, clocks, warnings and the camera log are under **Settings**.
+
+### Warnings in your headset
+
+The app says these out loud, and your music goes quieter for a moment. You can switch them off under **Settings → Spoken warnings**.
+
+- A camera stopped by itself, didn't start, or lost its connection.
+- **Battery:** at 20% and 10%, and at 30% or less when you press **REC**.
+- **Missed STOP:** a camera had lost its connection when you pressed **STOP**. The app sends STOP again once the camera is back. Not yet tried on real cameras.
+- The card is nearly full, a camera is running hot, or GPS is lost.
+- You're riding and nothing is recording, or you've been stopped for 10 minutes with a camera still recording.
+- **X3 battery:** a reminder after 45 minutes of filming, because the X3 doesn't report its battery. You can change the time.
 
 ### What works
 
@@ -52,16 +66,19 @@ With no cameras added, **REC** records GPS only.
 | GoPro HERO13 Black and HERO (4K) | Record/stop, battery, SD space, video time left, overheating warning, HiLight, clock check and set. Some readouts may be missing on the HERO |
 | GoPro HERO9–HERO12 | Should work the same way. Untested |
 | Insta360 X3 | Start/stop only. The X3 doesn't report back, so check its screen |
-| DJI Osmo, GoPro HERO8 and older | Not supported. Use the web app for DJI |
+| DJI Osmo Action 4 / 5 Pro / 6 and Osmo 360 | Record/stop, battery, SD space, recording time left, overheating warning. Untested on a real DJI camera |
+| GoPro HERO8 and older | Not supported |
 
 ### Your GPS files
 
 - GPS is recorded about once a second, from the first **REC** until you end the ride.
-- The GPX file is saved in **Downloads/SBA Cam** on the phone. It also marks when each camera started and stopped.
-- The app has no internet permission, so it can't upload anything. **Share last GPX** sends the file only where you choose. A GPX file shows where you started and finished, so trim it before you publish it if that's your home.
+- The GPX file is saved in **Downloads/SBA Cam** on the phone. It also marks when each camera started and stopped, and your GOOD BITs.
+- The app only goes online to ask GitHub whether there's a new version. It doesn't upload your rides or cameras. **Share last GPX** sends the file only where you choose. A GPX file shows where you started and finished, so trim it before you publish it if that's your home.
 - [`tools/gps_check.py`](https://github.com/garyknight1965/sba-camera-remote/blob/android-app/tools/gps_check.py) is a small Python script that compares the phone's track with a camera's GPX file.
 
 The code is on the [`android-app` branch](https://github.com/garyknight1965/sba-camera-remote/tree/android-app). GitHub builds the APK from it, and tests it with the screen off before each release.
+
+**Contact:** Scottishbikerabroad@gmail.com
 
 ---
 
@@ -219,7 +236,7 @@ If you have one of these cameras and an Android phone, you can test it in a coup
 2. Follow the first-time setup for your camera above, then tap **+ Add camera**.
 3. Try **Record** and **Stop**, and check that the battery and SD readouts look right.
 
-Then let us know how it went, either by [opening an issue](https://github.com/garyknight1965/sba-camera-remote/issues) on this repository or by leaving a comment on the **Scottish Biker Abroad** YouTube channel. Please include:
+Then let us know how it went, by [opening an issue](https://github.com/garyknight1965/sba-camera-remote/issues) on this repository by emailing Scottishbikerabroad@gmail.com, or by leaving a comment on the **Scottish Biker Abroad** YouTube channel. Please include:
 - your camera model and phone model
 - what worked, and what didn't
 - if it failed, the full red message under **+ Add camera** (it starts with "… failed while"), or a screenshot
