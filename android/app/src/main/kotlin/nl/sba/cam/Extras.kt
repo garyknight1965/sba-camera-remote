@@ -6,20 +6,19 @@ class AutoStart {
     /** Once something has recorded, it's up to the rider again until a real break. So it never undoes a STOP. */
     private var done = false
 
-    /** [limit] is the speed to start at, 0 for never. True means: start the cameras now. */
-    fun check(t: Long, speed: Float?, recording: Boolean, ready: Boolean, limit: Float): Boolean {
+    /** [limit] is the speed to start at, 0 for never; [hold] how long to ride that fast first; [rest] how long a stop has to be to count as a break. True means: start the cameras now. */
+    fun check(t: Long, speed: Float?, recording: Boolean, ready: Boolean, limit: Float, hold: Long = 10_000, rest: Long = 5 * 60_000): Boolean {
         if (recording) { done = true; still = 0; fast = 0; return false }
         if (speed == null) { fast = 0; still = 0; return false }
-        if (speed < 1f) { if (still == 0L) still = t else if (t - still >= BREAK) done = false } else still = 0
+        if (speed < 1f) { if (still == 0L) still = t else if (t - still >= rest) done = false } else still = 0
         if (limit <= 0f || speed < limit) { fast = 0; return false }
         if (fast == 0L) fast = t
-        if (done || !ready || t - fast < 10_000) return false
+        if (done || !ready || t - fast < hold) return false
         done = true
         return true
     }
     /** STOP was pressed. */
     fun stopped() { done = true; still = 0 }
-    companion object { const val BREAK = 5 * 60_000L }
 }
 
 /** Says that REC or STOP really worked, as soon as every camera has reported it. */

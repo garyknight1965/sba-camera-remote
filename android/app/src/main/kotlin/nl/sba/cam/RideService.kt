@@ -356,7 +356,9 @@ class RideService : Service(), LocationListener {
         val t = SystemClock.elapsedRealtime()
         val v = fix?.takeIf { age(it) < 10_000 && it.hasSpeed() }?.speed
         val ready = cams.any { it.ready } && cams.none { it.erasing }
-        if (!auto.check(t, v, isRecording(), ready, settings(this).getInt("autostart", 0) / 3.6f)) return
+        val s = settings(this)
+        val limit = if (s.getBoolean("auto", false)) s.getInt("autoSpeed", 20) / 3.6f else 0f
+        if (!auto.check(t, v, isRecording(), ready, limit, s.getInt("autoHold", 10) * 1000L, s.getInt("autoRest", 5) * 60_000L)) return
         autoAt = t
         trace("Started by speed"); tell("Starting the cameras"); all(true, "Started by speed")
     }

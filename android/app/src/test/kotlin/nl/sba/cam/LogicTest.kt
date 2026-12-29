@@ -254,6 +254,9 @@ class LogicTest {
         assertEquals(emptyList<Int>(), at(a, 705, 1010, 0f)); assertEquals(listOf(1025), at(a, 1015, 1100, 15f))
         assertEquals(emptyList<Int>(), at(AutoStart(), 0, 600, 30f, limit = 0f))               // off
         assertEquals(emptyList<Int>(), at(AutoStart(), 0, 600, 30f, rec = true)); assertEquals(emptyList<Int>(), at(AutoStart(), 0, 600, null))
+        val own = AutoStart(); assertEquals(listOf(30), (0..100 step 5).filter { own.check(1000L + it * 1000, 15f, false, true, 8f, 30_000, 60_000) })
+        (105..165 step 5).forEach { own.check(1000L + it * 1000, 0f, false, true, 8f, 30_000, 60_000) }
+        assertEquals(listOf(200), (170..300 step 5).filter { own.check(1000L + it * 1000, 15f, false, true, 8f, 30_000, 60_000) })   // a break of one minute
         val late = AutoStart(); at(late, 0, 100, 15f, ready = false); assertEquals(listOf(105), at(late, 105, 200, 15f))
     }
 

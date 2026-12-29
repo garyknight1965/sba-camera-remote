@@ -153,13 +153,31 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${apps[i].second}"))) }
             .setNegativeButton("Done", null).show()
     }
+    /** On or off, and the three numbers behind it. Everything is saved as it is changed. */
     private fun autoStart() {
-        val s = RideService.settings(this); val n = intArrayOf(0, 20, 30, 50)
-        AlertDialog.Builder(this).setTitle("Start the cameras by themselves?")
-            .setSingleChoiceItems(n.map { if (it == 0) "Off" else "When I ride faster than $it km/h" }.toTypedArray(), n.indexOf(s.getInt("autostart", 0))) { d, i ->
-                s.edit().putInt("autostart", n[i]).apply(); d.dismiss()
-                if (i > 0) Toast.makeText(this, "Open SBA Cam before you set off. After STOP it waits until you've stood still for 5 minutes", Toast.LENGTH_LONG).show() }
-            .setNegativeButton("Cancel", null).show()
+        val s = RideService.settings(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(12), dp(24), 0) }
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun look(on: Boolean) { rows.visibility = if (on) View.VISIBLE else View.GONE }
+        @Suppress("DEPRECATION")
+        col.put(Switch(this).apply { text = "Start by itself"; textSize = 18f; minHeight = dp(56); isChecked = s.getBoolean("auto", false)
+            setOnCheckedChangeListener { _, v -> s.edit().putBoolean("auto", v).apply(); look(v) } }, 0)
+        fun slider(key: String, usual: Int, from: Int, to: Int, step: Int, words: (Int) -> String) {
+            val t = TextView(this).apply { textSize = 16f; text = words(s.getInt(key, usual)) }
+            rows.put(t, 14)
+            rows.put(SeekBar(this).apply { max = (to - from) / step; progress = (s.getInt(key, usual) - from) / step; minimumHeight = dp(48)
+                contentDescription = key
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(b: SeekBar, p: Int, user: Boolean) { val v = from + p * step; t.text = words(v); if (user) s.edit().putInt(key, v).apply() }
+                    override fun onStartTrackingTouch(b: SeekBar) {}
+                    override fun onStopTrackingTouch(b: SeekBar) {} }) }, 4)
+        }
+        slider("autoSpeed", 20, 10, 100, 5) { "When I ride $it km/h or faster" }
+        slider("autoHold", 10, 5, 60, 5) { "For at least $it seconds" }
+        slider("autoRest", 5, 1, 30, 1) { "After I press STOP: again once I've stood still for $it minute${if (it == 1) "" else "s"}" }
+        rows.put(TextView(this).apply { textSize = 14f; text = "Open SBA Cam before you set off. It only starts the cameras, it never stops them." }, 14)
+        col.put(rows, 0); look(s.getBoolean("auto", false))
+        AlertDialog.Builder(this).setTitle("Start when I ride off").setView(ScrollView(this).apply { addView(col) }).setPositiveButton("Done", null).show()
     }
     private fun handlebar() {
         val s = RideService.settings(this)
