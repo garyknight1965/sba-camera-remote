@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.10/SBA-Cam-GPS-0.10.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.11/SBA-Cam-GPS-0.11.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.10).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.11).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.10.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.10/SBA-Cam-GPS-0.10.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.11.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.11/SBA-Cam-GPS-0.11.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -60,6 +60,7 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 - A camera stopped by itself, didn't start, or lost its connection.
 - **Battery:** at 20% and 10%, and at 30% or less when you press **REC**.
 - **Missing camera:** one of your cameras isn't connected when you press **REC**. Each is named once per ride.
+- **Late camera:** a camera connected while the others were already recording, and isn't recording itself.
 - **Missed STOP:** a camera had lost its connection when you pressed **STOP**. The app sends STOP again once the camera is back. Not yet tried on real cameras.
 - The card is nearly full, a camera is running hot, or GPS is lost.
 - You're riding and nothing is recording, or you've been stopped for 10 minutes with a camera still recording.
@@ -79,7 +80,8 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 
 - GPS is recorded about once a second, from the first **REC** until you end the ride.
 - The GPX file is saved in **Downloads/SBA Cam** on the phone. It also marks when each camera started and stopped, and your GOOD BITs.
-- The app only goes online to ask GitHub whether there's a new version. It doesn't upload your rides or cameras. **Share last GPX** sends the file only where you choose. A GPX file shows where you started and finished, so trim it before you publish it if that's your home.
+- The app only goes online to ask GitHub whether there's a new version. It doesn't upload your rides or cameras. **Share last GPX** sends the file only where you choose. For older rides, use **Settings → Share an older ride**.
+- A GPX file shows where you started and finished. **Trim and share** makes a copy without everything within 500 m of those two places, and keeps your full ride on the phone. That makes your home harder to find, not impossible, especially if you publish many rides.
 - [`tools/gps_check.py`](https://github.com/garyknight1965/sba-camera-remote/blob/android-app/tools/gps_check.py) is a small Python script that compares the phone's track with a camera's GPX file.
 
 The code is on the [`android-app` branch](https://github.com/garyknight1965/sba-camera-remote/tree/android-app). GitHub builds the APK from it, and tests it with the screen off before each release.
