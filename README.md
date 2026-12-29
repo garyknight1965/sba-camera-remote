@@ -180,4 +180,5 @@ A separate Android app on the `android-app` branch. It works with the screen off
 - **Spoken warnings:** a camera stopped or didn't start, lost connection, low battery, full card, heat, GPS lost, and forgetting to record or to stop.
 - **X3 battery reminder:** counts filming time, because the X3 doesn't report its battery.
 - **GOOD BIT:** tags the moment in the GoPros that are recording and in the GPX.
+- **Close other camera apps:** opens the Force stop screen for Quik, Mimo or Insta360. Android doesn't let an app close another one by itself.
 - **Updates:** from 0.4 on, all versions are signed with the same key, so they install over each other. The key is in a draft release called "Signing key - keep this". Don't publish or delete it.

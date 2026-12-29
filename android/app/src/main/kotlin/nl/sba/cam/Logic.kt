@@ -175,3 +175,9 @@ object Version {
         return false
     }
 }
+
+object OtherApps {
+    private val packages = setOf("com.gopro.smarty", "dji.mimo", "mimo.sz", "com.arashivision.insta360akiko")
+    private val names = listOf("gopro", "dji mimo", "insta360")
+    fun isCameraApp(name: String, pkg: String) = pkg in packages || names.any { name.lowercase().contains(it) }
+}

@@ -9,8 +9,8 @@ android {
         applicationId = "nl.sba.cam"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
     }
     buildFeatures { buildConfig = true }
     // One lasting key, so a new version installs over the old one. GitHub fetches it; see .github/workflows/android.yml

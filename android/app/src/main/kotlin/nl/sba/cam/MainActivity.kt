@@ -64,12 +64,13 @@ class MainActivity : Activity() {
         box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; col.put(box, 0)
         clocks = button("Set camera clocks to GPS time") { withService { it.setClocks() } }; col.put(clocks, 14)
         col.put(button("+ Add camera") { addCamera() }, 14)
+        if (otherApps().isNotEmpty()) col.put(button("Close other camera apps") { closeOthers() })
         col.put(button("Spoken warnings") { warnings() })
         col.put(button("Share camera log") { shareLog() })
         battery = button("Let it run with the screen off") { openSettings() }; col.put(battery)
         col.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
-                "Without cameras, REC only records GPS. Close the web version, Quik and the Insta360 app first. The X3 can only be started and stopped. GOOD BIT tags the moment in the GoPros and on the GPX.\n\nTest version ${BuildConfig.VERSION_NAME}" }, 20)
+                "Without cameras, REC only records GPS. Close the web version and other camera apps first. The X3 can only be started and stopped. GOOD BIT tags the moment in the GoPros and on the GPX.\n\nTest version ${BuildConfig.VERSION_NAME}" }, 20)
         askPermissions()
         lookForUpdate()
     }
@@ -100,6 +101,20 @@ class MainActivity : Activity() {
                 if (i == 0) withService { it.setSpeak(v) } }
             .setNeutralButton("Test voice") { _, _ -> withService { it.testVoice() } }
             .setPositiveButton("Done", null).show()
+    }
+    /** Quik, Mimo and Insta360 can hold on to a camera. Android lets nobody but the user stop another app, so go straight to the right screen. */
+    private fun otherApps(): List<Pair<String, String>> {
+        val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return packageManager.queryIntentActivities(launch, 0).map { it.loadLabel(packageManager).toString() to it.activityInfo.packageName }
+            .filter { (n, p) -> OtherApps.isCameraApp(n, p) }.distinctBy { it.second }
+    }
+    private fun closeOthers() {
+        val apps = otherApps()
+        AlertDialog.Builder(this).setTitle("Tap an app, then Force stop")
+            .setItems(apps.map { it.first }.toTypedArray()) { _, i ->
+                Toast.makeText(this, "Tap Force stop, then go back", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${apps[i].second}"))) }
+            .setNegativeButton("Done", null).show()
     }
     private fun x3Limit() {
         val s = RideService.settings(this)

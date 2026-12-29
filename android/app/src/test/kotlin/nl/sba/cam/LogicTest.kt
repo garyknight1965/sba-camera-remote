@@ -139,4 +139,9 @@ class LogicTest {
     @Test fun versions() {
         assertTrue(Version.newer("0.10", "0.9")); assertTrue(Version.newer("0.4.1", "0.4")); assertFalse(Version.newer("0.4", "0.4")); assertFalse(Version.newer("0.3", "0.4"))
     }
+
+    @Test fun otherCameraApps() {
+        assertTrue(OtherApps.isCameraApp("GoPro Quik", "x")); assertTrue(OtherApps.isCameraApp("Quik", "com.gopro.smarty")); assertTrue(OtherApps.isCameraApp("DJI Mimo", "x"))
+        assertFalse(OtherApps.isCameraApp("DJI Fly", "dji.go.v5")); assertFalse(OtherApps.isCameraApp("SBA Cam GPS", "nl.sba.cam"))
+    }
 }
