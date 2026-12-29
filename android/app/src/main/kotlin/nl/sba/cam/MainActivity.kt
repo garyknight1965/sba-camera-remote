@@ -90,6 +90,7 @@ class MainActivity : Activity() {
         if (otherApps().isNotEmpty()) set.put(button("Close other camera apps") { closeOthers() })
         set.put(button("Spoken warnings") { warnings() })
         set.put(button("Share camera log") { shareLog() })
+        set.put(button("Contact: Scottishbikerabroad@gmail.com") { contact() }.apply { textSize = 15f })
         set.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
                 "Without cameras, REC only records GPS. Close the web version and other camera apps first. The X3 can only be started and stopped. GOOD BIT tags the moment in the GoPros and on the GPX.\n\nTest version ${BuildConfig.VERSION_NAME}" }, 20)
@@ -149,6 +150,10 @@ class MainActivity : Activity() {
         val e = EditText(this).apply { setText(c.label); setSingleLine(); selectAll() }
         AlertDialog.Builder(this).setTitle("Name for this camera").setMessage("This is the name you hear in your headset, such as HERO13.").setView(e)
             .setPositiveButton("Save") { _, _ -> withService { it.rename(c, e.text.toString().trim()) } }.setNegativeButton("Cancel", null).show()
+    }
+    private fun contact() {
+        try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:Scottishbikerabroad@gmail.com?subject=" + Uri.encode("SBA Cam GPS ${BuildConfig.VERSION_NAME}")))) }
+        catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "No email app found on this phone", Toast.LENGTH_LONG).show() }
     }
     private fun shareLog() {
         val t = RideService.cameraLog(this).takeLast(60_000)
