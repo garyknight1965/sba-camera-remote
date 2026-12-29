@@ -31,6 +31,13 @@ tap f2c14e "End ride and save"; sleep 2; adb exec-out screencap -p > shots/3b-di
 sleep 4; adb exec-out screencap -p > shots/4-saved.png
 adb shell ls -l '"/sdcard/Download/SBA Cam/"'
 adb pull "/sdcard/Download/SBA Cam/." shots/
+# the Settings screen opens, and Back closes it
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+XY=$(adb shell cat /sdcard/ui.xml | python3 -c 'import re,sys; m=re.search(r"text=\"Settings\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", sys.stdin.read()); a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2)')
+adb shell input tap $XY; sleep 2; adb exec-out screencap -p > shots/5-settings.png
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q "Spoken warnings"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q 'text="REC"'
 rm -f shots/now.png
 adb logcat -d | grep -A15 "FATAL EXCEPTION" && exit 1 || true
 python3 - <<'PY'

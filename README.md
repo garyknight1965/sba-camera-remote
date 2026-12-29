@@ -179,6 +179,7 @@ A separate Android app on the `android-app` branch. It works with the screen off
 - **Cameras:** GoPro, DJI Osmo Action 4 / 5 Pro / 6 and Osmo 360 (untested on a real DJI camera), Insta360 X3 (start and stop only).
 - **Spoken warnings:** a camera stopped or didn't start, lost connection, low battery, full card, heat, GPS lost, and forgetting to record or to stop.
 - **X3 battery reminder:** counts filming time, because the X3 doesn't report its battery.
+- **Settings screen:** the main screen only has what you need on a ride. Adding, renaming and pairing cameras, clocks, warnings and the log are under Settings.
 - **Battery check at REC:** says which GoPro or DJI camera has 30% or less when you press REC.
 - **Missed STOP:** if a camera has lost its connection when you press STOP, the app says so, and sends STOP again once the camera is back.
 - **GOOD BIT:** tags the moment in the GoPros that are recording and in the GPX.
