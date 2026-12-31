@@ -12,7 +12,7 @@ There are two versions:
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
-| **Spoken warnings in your headset** | No | Yes |
+| **Spoken warnings in your headset** | Yes, while the page is open on screen | Yes |
 
 The [Android app](#android-app-sba-cam-gps) has its own section below. Everything else on this page is about the web app.
 
@@ -196,6 +196,21 @@ After the first time, cameras are remembered and reconnect by themselves when yo
 - **Timer:** shows how long the cameras have been recording.
 - **Record / Stop** on a camera's card controls that camera alone.
 - **HiLight** (GoPro, while recording) tags the moment in the file so it's easy to find in the edit.
+
+### Start one camera, start them all
+Press record on a GoPro or DJI, or tap **Record** on any camera in the app, and the other connected cameras start too. A GoPro or DJI that connects while the others are filming also starts by itself, unless you stopped it in the app.
+
+- The X3 follows, but its own button can't set the others off, because it doesn't report back.
+- It only starts cameras. When one stops, the others keep filming.
+- A camera has to be connected when you press its button.
+- Untick **Start one camera, start them all** to switch this off.
+
+### Pre-ride check, GOOD BIT and spoken warnings
+- **Pre-ride check** says and shows each camera's battery, room on the card and connection. Check the X3 yourself.
+- **GOOD BIT** appears while a GoPro is filming, and adds a HiLight tag to every GoPro that is recording.
+- **Say warnings out loud** (ticked by default) tells you when the cameras have started or stopped, and when one stops by itself, loses its connection, runs hot, or is low on battery or card space. The page has to stay open on the screen.
+
+These are new and have only been tested with simulated cameras, so try them at home first.
 
 ### Camera cards
 Each card shows the connection status and, for GoPros, **battery %, SD card free space, video time left**, and a warning if the camera is running hot.

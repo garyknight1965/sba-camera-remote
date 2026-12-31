@@ -31,6 +31,11 @@ h1 span{color:var(--gold)}
 #rec:disabled{background:#3a4a78;border-color:#5b6b98;color:#c7d0e8;box-shadow:none;cursor:default}
 @keyframes pulse{50%{box-shadow:0 0 0 18px rgba(229,56,59,.18),0 18px 40px rgba(0,0,0,.45)}}
 @media(prefers-reduced-motion:reduce){#rec.on{animation:none}}
+#good{width:100%;min-height:72px;margin-top:4px;font:700 24px/1 Oswald,sans-serif;background:#1f6feb;border-color:#1f6feb;color:#fff}
+#good[hidden],#pre[hidden]{display:none}
+#pre{width:100%;margin-top:4px}
+#report{margin:10px 0 0;padding:0;list-style:none;font-size:15px}
+#report li:first-child{font:600 20px Oswald,sans-serif;color:var(--gold)}
 #timer{font:500 44px/1 Oswald,monospace;margin-top:18px;font-variant-numeric:tabular-nums}
 #sub{color:var(--mute);font-size:15px;margin-top:6px;text-align:center}
 .row{display:flex;gap:10px;flex-wrap:wrap}
@@ -50,7 +55,7 @@ button.b:disabled{opacity:.45}
 .stat b{display:block;font:500 20px Oswald,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
 .stat small{color:var(--mute);font-size:13px}
 .warn{color:var(--gold);font-size:14px;margin:0 0 10px}
-.cam .row button{flex:1 1 30%}
+.cam .row button{flex:1 1 30%;padding:0 8px}
 .awake{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:10px;font-size:15px;color:var(--mute);cursor:pointer}
 .awake input{width:22px;height:22px;accent-color:var(--gold)}
 .clock{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:22px}
@@ -88,10 +93,15 @@ a{color:var(--gold)}
     <div id="sub">Add a camera to start</div>
   </section>
 
+  <button class="b" id="good" hidden>GOOD BIT</button>
+  <button class="b" id="pre" hidden>Pre-ride check</button>
+  <ul id="report" aria-live="polite"></ul>
   <div id="cams"></div>
   <button class="b gold" id="add">+ Add camera</button>
   <p class="foot" id="saved">Cameras you add are remembered and reconnect by themselves next time you open this page.</p>
   <label class="awake"><input type="checkbox" id="awake" checked> Keep screen on while cameras are connected</label>
+  <label class="awake"><input type="checkbox" id="together" checked> Start one camera, start them all</label>
+  <label class="awake"><input type="checkbox" id="speak" checked> Say warnings out loud</label>
   <div id="msg" role="status"></div>
 
   <section class="clock" id="clock" hidden>
@@ -118,7 +128,7 @@ a{color:var(--gold)}
     <p><b>DJI Osmo Action 4 / 5 Pro:</b> on the camera, pull down the menu → Settings → Wireless Connection and make sure it's on. Close the DJI Mimo app, tap + Add camera and pick the Osmo. The first time, the camera asks you to allow the connection: tap Allow on its screen. Record/stop, battery, SD space and recording time. No clock sync.</p>
     <p><b>Insta360 X3:</b> switch on the camera's Bluetooth, tap + Add camera and pick the "X3 …" entry. Start/stop only, and experimental: Insta360 hasn't published its Bluetooth commands, so this uses ones worked out by hobbyists.</p>
   </details>
-  <p class="foot">Uses GoPro's Open GoPro Bluetooth API. Officially supports HERO9–HERO13 Black. The small HERO (4K) isn't on GoPro's list: record should work, but battery/SD readouts or HiLight may not. The HERO8 isn't supported. DJI Osmo Action 4 / 5 Pro via DJI's published remote protocol. Insta360 X3: experimental start/stop. · Build 11</p>
+  <p class="foot">Uses GoPro's Open GoPro Bluetooth API. Officially supports HERO9–HERO13 Black. The small HERO (4K) isn't on GoPro's list: record should work, but battery/SD readouts or HiLight may not. The HERO8 isn't supported. DJI Osmo Action 4 / 5 Pro via DJI's published remote protocol. Insta360 X3: experimental start/stop. · Build 12</p>
 </main>
 
 <script>
@@ -384,7 +394,9 @@ async function connect(cam){
       cam.ch.w = await svc.getCharacteristic(INSTA_W);
       try { cam.ch.n = await svc.getCharacteristic(INSTA_N); await cam.ch.n.startNotifications(); } catch {}
       cam.conn = true; cam.ok = true; cam.quiet = false; cam.state=''; cam.tries=0; cam.manual=false;
-      say(`${cam.name} connected (experimental).`);
+      if (cam.st[ST.enc]===1) {          // it was away and can't say if it's still filming: count it as stopped, so one tap starts it
+        cam.st[ST.enc]=0; cam.t0=null; if (cam.w) cam.w.rec=false; tell(`${cam.name} is connected again. Check that it is recording`, true);
+      } else say(`${cam.name} connected (experimental).`);
       return;
     }
     for (const k in CH) cam.ch[k] = await svc.getCharacteristic(CH[k]);
@@ -472,9 +484,135 @@ function shutter(cam, on){
   return write(cam,'cmd',[0x01,0x01,on?1:0]).catch(e=>say(`${cam.name}: ${e.message}`,true));
 }
 
+// ---- Start one camera and the others start too, also a GoPro that connects later. It never stops a camera.
+// Same rules as Together in the Android app. cams: [{id, ready, rec, x3}], t in ms; gives the ids to start now.
+function makeTogether(){
+  const SETTLE = 3000, mem = new Map(); let on = false, quiet = 0;   // SETTLE: first let a camera tell us what it's doing
+  const get = id => { if (!mem.has(id)) mem.set(id, {here:0, gone:0, rec:false, asked:0, tried:false, byRider:false, byItself:false}); return mem.get(id); };
+  const free = () => mem.forEach(m => { m.byRider = m.byItself = false; });
+  return {
+    started(ids, t){ on = true; quiet = 0; free(); ids.forEach(id => { const m=get(id); m.asked=t; m.tried=true; }); },
+    stopped(t){ on = false; quiet = t + 5000; },
+    riderStopped(id){ get(id).byRider = true; },
+    forget(id){ mem.delete(id); },
+    check(t, list, enabled){
+      let first = null;
+      for (const c of list) {
+        const m = get(c.id);
+        if (!c.ready) { if (m.here) { m.here = 0; m.gone = t; } continue; }
+        if (!m.here) { m.here = t; m.tried = false; if (m.gone && t - m.gone >= 20000) m.byItself = false; }   // away this long: it was switched off
+        else if (t - m.here >= SETTLE) {
+          if (c.rec && !m.rec) { m.byRider = m.byItself = false; if (t >= quiet && !(m.asked && t - m.asked < 15000)) first = c; }
+          if (!c.rec && m.rec) m.byItself = true;
+        }
+        m.rec = c.rec;
+      }
+      const filming = list.filter(c => c.ready && c.rec);
+      const start = first && (!on || !filming.some(c => c.id !== first.id));
+      if (start) { on = true; free(); }
+      else if (!list.some(c => c.rec) && ![...mem.values()].some(m => m.asked && t - m.asked < 15000)) on = false;
+      if (!enabled || !on || !filming.length) return [];
+      return list.filter(c => { const m = get(c.id);
+        return c.ready && !c.rec && !m.byRider && !m.byItself && (start ? !(m.asked && t - m.asked < 8000) : !m.tried && !c.x3 && t - m.here >= SETTLE);
+      }).map(c => { const m = get(c.id); m.asked = t; m.tried = true; return c.id; });
+    }
+  };
+}
+const together = makeTogether();
+
+// ---- Said out loud (and shown), so there's no need to look at the phone
+function aloud(m){
+  if (!$('#speak').checked || !window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(m); u.lang = 'en-GB'; speechSynthesis.speak(u);
+}
+function tell(m, bad){ say(m, bad); aloud(m); if (bad && navigator.vibrate) navigator.vibrate([200,100,200]); }
+const and = l => l.length<2 ? l.join('') : l.slice(0,-1).join(', ')+' and '+l[l.length-1];
+
+let goal = null;      // what was asked for, until every camera has reported it
+const expect = (list, on) => { goal = {ids:list.map(c=>c.id), on, at:Date.now()}; for (const c of list) (c.w ||= {}).asked = {on, at:Date.now()}; };
+function confirmGoal(t){
+  if (!goal) return;
+  const l = goal.ids.map(id => cams.get(id)).filter(Boolean), on = goal.on, ok = c => c.conn && (c.st[ST.enc]===1)===on;
+  if (!l.every(ok) && t - goal.at < 8000) return;
+  goal = null;
+  const real = l.filter(c => c.kind!=='insta'), good = real.filter(ok), bad = real.filter(c => c.conn && !ok(c)), x3 = l.filter(c => c.kind==='insta' && ok(c));
+  const out = [];
+  if (bad.length) out.push(`${and(bad.map(c=>c.name))} did not ${on?'start recording':'stop'}`);
+  if (good.length) out.push(good.length===1 ? `${good[0].name} ${on?'is recording':'has stopped'}` : `${good.length} cameras ${on?'recording':'stopped'}`);
+  if (x3.length) out.push(`${on?'Start':'Stop'} sent to ${and(x3.map(c=>c.name))}`);      // it can't report back
+  if (out.length) tell(out.join('. '), bad.length>0);
+}
+
+function watchCameras(){
+  const t = Date.now(), list = [...cams.values()];
+  const ids = together.check(t, list.map(c => ({id:c.id, ready:c.conn, rec:c.st[ST.enc]===1, x3:c.kind==='insta'})), $('#together').checked);
+  if (ids.length) {
+    const go = ids.map(id => cams.get(id));
+    expect(list.filter(c => c.conn && (c.st[ST.enc]===1 || go.includes(c))), true);
+    go.forEach(c => shutter(c, true));
+  }
+  for (const c of list) {
+    const w = c.w ||= {}, rec = c.st[ST.enc]===1;
+    if (!c.conn) {
+      if (w.rec && !c.manual) { w.lost ||= t; if (!w.lostTold && t - w.lost >= 20000) { w.lostTold = true; tell(`Lost connection to ${c.name}. Check its battery`, true); } }
+      continue;
+    }
+    if (w.lostTold && c.kind!=='insta') tell(`${c.name} is connected again`);
+    w.lost = 0; w.lostTold = false;
+    if (w.rec && !rec && !(w.asked && !w.asked.on && t - w.asked.at < 15000)) tell(`${c.name} stopped recording`, true);
+    w.rec = rec;
+    const b = c.st[ST.batt], step = b<=10 ? 10 : b<=20 ? 20 : 100;
+    if (b > 30) w.batt = 100;
+    if (b > 0 && step < (w.batt ?? 100)) { w.batt = step; tell(`${c.name} battery ${b} percent`, true); }
+    const min = Math.floor((c.st[ST.vleft] ?? 1e9)/60), full = min<=10 ? 10 : min<=30 ? 30 : 999;
+    if (min > 40) w.full = 999;
+    if (rec && full < (w.full ?? 999)) { w.full = full; tell(`${c.name} card is nearly full. About ${min} minutes left`, true); }
+    const hot = !!c.st[ST.hot]; if (hot && !w.hot) tell(`${c.name} is running hot`, true); w.hot = hot;
+  }
+  confirmGoal(t);
+}
+setInterval(watchCameras, 500);
+
+function preRide(){
+  let bad = false, unknown = false;
+  const lines = [...cams.values()].map(c => {
+    if (!c.conn) { bad = true; return `${c.name} is not connected`; }
+    if (c.kind==='insta') { unknown = true; return `${c.name} is connected. Check its battery and card yourself`; }
+    const b = c.st[ST.batt] || null, v = c.st[ST.vleft]; let m = c.name;
+    if (b==null || v==null) unknown = true;
+    if (b!=null && b<=30 || v!=null && v<1800 || c.st[ST.hot]) bad = true;
+    m += b==null ? ' battery unknown' : ` battery ${b} percent${b<=30?", that's low":''}`;
+    m += v==null ? ', card unknown' : `, room for ${v>=3600 ? Math.floor(v/3600)+(v<7200?' hour ':' hours ') : ''}${Math.floor(v/60)%60} minutes${v<1800?", that's not much":''}`;
+    return m + (c.st[ST.hot] ? '. It is running hot' : '');
+  });
+  lines.unshift(bad ? 'Not ready yet' : unknown ? 'Nearly ready' : 'Ready to ride');
+  $('#report').innerHTML = lines.map(l => `<li>${esc(l)}</li>`).join('');
+  lines.forEach(aloud);
+}
+async function goodBit(){
+  const l = [...cams.values()].filter(c => c.conn && c.kind==='gopro' && c.st[ST.enc]===1);
+  const done = await Promise.allSettled(l.map(c => write(c,'cmd',[0x18]))), n = done.filter(d => d.status==='fulfilled').length;
+  if (n) { say(`Good bit marked on ${n} camera${n>1?'s':''}`); aloud('Marked'); if (navigator.vibrate) navigator.vibrate(250); }
+  else tell('Good bit not marked', true);
+}
+$('#good').addEventListener('click', goodBit);
+$('#pre').addEventListener('click', preRide);
+for (const id of ['together','speak']) {
+  try { $('#'+id).checked = localStorage.getItem('sba_'+id) !== '0'; } catch {}
+  $('#'+id).addEventListener('change', e => { try { localStorage.setItem('sba_'+id, e.target.checked?'1':'0'); } catch {} });
+}
+
+function recordOne(cam){
+  const on = cam.st[ST.enc]!==1;
+  if (!on) together.riderStopped(cam.id);
+  expect([cam], on); shutter(cam, on);
+}
 async function recordAll(){
   const live=[...cams.values()].filter(c=>c.conn);
   const anyRec = live.some(c=>c.st[ST.enc]===1);
+  $('#report').innerHTML='';
+  if (anyRec) together.stopped(Date.now()); else together.started(live.map(c=>c.id), Date.now());
+  expect(live, !anyRec);
   await Promise.all(live.map(c=>shutter(c,!anyRec)));
   if (navigator.vibrate) navigator.vibrate(anyRec?[60,60,60]:120);
 }
@@ -491,6 +629,7 @@ function render(){
   b.textContent = rec.length ? 'STOP' : 'REC';
   $('#sub').textContent = !list.length ? 'Add a camera to start' : !live.length ? 'No camera connected'
     : rec.length ? `Recording on ${rec.length} of ${live.length}` : `Ready · ${live.length} camera${live.length>1?'s':''}`;
+  $('#good').hidden = !rec.some(c=>c.kind==='gopro'); $('#pre').hidden = !list.length || rec.length>0; $('#report').hidden = rec.length>0;
   $('#cams').innerHTML = list.map(c => {
     const r=c.st[ST.enc]===1, s=c.st;
     const status = c.state || (!c.conn ? 'Not connected' : r ? 'Recording '+mmss((Date.now()-(c.t0||Date.now()))/1000) : s[ST.busy] ? 'Busy' : 'Ready');
@@ -645,12 +784,12 @@ $('#cams').addEventListener('click', e => {
   const btn=e.target.closest('button[data-a]'); if(!btn) return;
   const cam=cams.get(+btn.dataset.id); if(!cam) return;
   const a=btn.dataset.a;
-  if (a==='one') shutter(cam, cam.st[ST.enc]!==1);
+  if (a==='one') recordOne(cam);
   if (a==='hl') write(cam,'cmd',[0x18]).then(()=>{say('HiLight tagged on '+cam.name); navigator.vibrate&&navigator.vibrate(40);}).catch(e=>say(e.message,true));
   if (a==='off') { cam.manual=true; clearTimeout(cam.retry); cam.dev.gatt.disconnect(); }
   if (a==='re') { cam.tries=0; connect(cam); }
   if (a==='rm') {                       // Forget: removes it here and drops Chrome's saved permission for it
-    cam.manual = true; clearTimeout(cam.retry); cams.delete(cam.id);
+    cam.manual = true; clearTimeout(cam.retry); cams.delete(cam.id); together.forget(cam.id);
     try { cam.dev.gatt.disconnect(); } catch {}
     if (cam.dev.forget) cam.dev.forget().catch(()=>{});
     render();
