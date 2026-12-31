@@ -56,17 +56,25 @@ taptext() { # finds a button by (part of) its text, in any case
 taptext "Settings"
 taptext "Set GoPro clocks by itself"; adb exec-out screencap -p > shots/13-autoclock.png
 adb shell run-as $P cat shared_prefs/settings.xml | grep -q 'name="autoClock" value="true"' || { echo "auto clock was not switched on"; exit 1; }
-for N in "Start by itself" "Handlebar button"; do adb shell input swipe 500 1800 500 700 600; sleep 1; done
+scrollto() { # scrolls down in small steps until a button is well on the screen
+  for n in $(seq 1 12); do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+    adb shell cat /sdcard/ui.xml | T="$1" python3 -c 'import os,re,sys; m=re.search(r"text=\"[^\"]*"+re.escape(os.environ["T"])+r"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", sys.stdin.read(), re.I); sys.exit(0 if m and int(m.group(4))<2150 else 1)' && return 0
+    adb shell input swipe 500 1500 500 1000 500; sleep 1
+  done
+  echo "could not scroll to: $1"; cp shots/now.png shots/fail.png; exit 1
+}
+scrollto "Start by itself"
 taptext "Start by itself"; adb exec-out screencap -p > shots/10-autostart.png; taptext "Start by itself\""; adb exec-out screencap -p > shots/10b-autostart-on.png; taptext "Done"
-taptext "Handlebar button"; adb exec-out screencap -p > shots/11-button.png; taptext "Close"
+scrollto "Handlebar button"; taptext "Handlebar button"; adb exec-out screencap -p > shots/11-button.png; taptext "Close"
 for T in "Switch the GoPros off" "Beep button" "Wake button" "Read the X3" "GPS to the X3"; do
-  for n in 1 2 3 4 5; do adb shell uiautomator dump /sdcard/ui.xml >/dev/null; adb shell cat /sdcard/ui.xml | grep -q "$T" && break; adb shell input swipe 500 1500 500 1000 400; sleep 1; done
+  scrollto "$T"
   taptext "$T"
 done
 adb exec-out screencap -p > shots/14-new.png
 for K in switchOff beep wake x3read x3gps; do adb shell run-as $P cat shared_prefs/settings.xml | grep -q "name=\"$K\" value=\"true\"" || { echo "$K was not switched on"; exit 1; }; done
 adb shell input swipe 500 500 500 2200 200; sleep 1
-adb shell input swipe 500 500 500 2200 200; adb shell input swipe 500 500 500 2200 200; sleep 1
+for n in 1 2 3 4; do adb shell input swipe 500 500 500 2100 200; sleep 1; done
 taptext "Share an older ride"; adb exec-out screencap -p > shots/6-rides.png
 taptext "SBA ride"; adb exec-out screencap -p > shots/7-share.png; taptext "Trim and share"; sleep 3
 adb exec-out screencap -p > shots/8-trimmed.png
