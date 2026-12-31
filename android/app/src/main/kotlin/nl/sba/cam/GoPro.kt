@@ -67,6 +67,8 @@ class GoPro(
     @Volatile var clock = ""; private set
     @Volatile var clockBusy = false; private set
     var clockTries = 0
+    /** The clock was checked and is off, and the app may set it by itself: once per connection. */
+    @Volatile var clockOff = false; private set
     private var reply: Pair<Int, (ByteArray?) -> Unit>? = null
     private var readId = 0x0E
     private var latency = 60L
@@ -104,6 +106,7 @@ class GoPro(
                 if (prev != null && v != prev) {
                     val err = v - Clock.wall((prevAt + at) / 2)
                     val text = Clock.describe(err, ref)
+                    clockOff = !wasSet && Clock.isOff(err)
                     clockDone(text, "$label: ${if (wasSet) "clock set. " else ""}$text")
                 } else if (SystemClock.elapsedRealtime() > stop) fail() else step(v, at)
             }, fail)
@@ -114,12 +117,14 @@ class GoPro(
     /** Sends the new time so that it lands on the start of a second. */
     fun setClock(ref: String, now: () -> Long) {
         if (!ready || !gopro || recording || clockBusy) return
-        clockBusy = true; clock = "Setting clock"; changed(this, null)
+        clockBusy = true; clockOff = false; clock = "Setting clock"; changed(this, null)
         fun send(local: Boolean) {
             val w = Clock.wall(now())
             val target = (w + latency + 200 + 999) / 1000 * 1000
             h.postDelayed({
-                ask(if (local) Clock.setLocal(target) else Clock.setDateTime(target)) { p ->
+                // recording comes first: never change the time in the middle of a video
+                if (recording) clockDone("Clock not set, the camera started recording", null)
+                else ask(if (local) Clock.setLocal(target) else Clock.setDateTime(target)) { p ->
                     if (p != null && p.size > 1 && p[1].toInt() == 0) checkClock(ref, now, true)
                     else if (!local) send(true)
                     else clockDone("Camera refused the new time", "$label: clock not set")
@@ -225,7 +230,7 @@ class GoPro(
         listOf(opTimeout, discoverTimeout, keepAlive, noReply, djiSilent, djiNoAnswer).forEach { h.removeCallbacks(it) }
         ready = false; busy = false; discovering = false
         stopScan()
-        reply = null; clockBusy = false; clock = ""; clockTries = 0
+        reply = null; clockBusy = false; clock = ""; clockTries = 0; clockOff = false
         if (erasing) eraseDone("Lost connection to $label while erasing. Check its SD card on the camera")
         queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}

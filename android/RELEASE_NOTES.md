@@ -1,10 +1,9 @@
-## New in 0.14
+## New in 0.15
 
-- **Start one camera and they all start.** Press record on a GoPro, or tap **Record** on any camera in the app, and the other connected cameras start too. The X3 follows, but can't set the others off with its own button, because it doesn't tell the app what it's doing. The app never stops the others when one stops. You can switch this off under **Settings → Start one camera, start them all**.
-- **A GoPro that connects while the others are filming starts by itself**, for example after a battery change. One that you stopped in the app stays off.
-- **X3 after a battery change:** the app no longer thinks it's still filming, so one tap on **Record** starts it. It asks you to check the X3's screen, because a short Bluetooth dropout looks the same.
-- **If Android shuts the app down during a ride**, you hear it and get a notification, after about five minutes in our test. Opening the app saves the ride up to then.
+- **GoPro clocks can set themselves.** Switch on **Settings → Set GoPro clocks by itself when they connect**. When a GoPro connects and the phone has GPS, the app checks the camera's clock and sets it if it's half a second or more off. It's off until you switch it on.
+- It never changes a clock while a camera is filming. It then waits until they have all stopped.
+- The X3 and DJI cameras can't have their clocks set from the app.
 
-A camera has to be connected when you press its record button. None of this has been tried with real cameras yet, so test it at home first.
+Not yet tried with real cameras, so check the clock line on each camera's card the first time.
 
 Test version. Needs Android 10 or newer. Installs over 0.4 or newer: end your ride first, then download and open the file. Coming from 0.3 or older, uninstall that one first, just this once.

@@ -422,6 +422,9 @@ class RideService : Service(), LocationListener {
     private fun checkClocks() {
         if (gpsTime) cams.filter { it.ready && it.gopro && !it.recording && it.clock.isEmpty() && !it.clockBusy && it.clockTries < 3 }
             .forEach { it.clockTries++; it.checkClock("GPS", ::now) }
+        // by itself: only with GPS time, and never while something is filming
+        if (gpsTime && settings(this).getBoolean("autoClock", false) && cams.none { it.recording })
+            cams.filter { it.ready && it.clockOff && !it.clockBusy && !it.erasing }.forEach { trace("${it.label}: ${it.clock}, setting it"); it.setClock("GPS", ::now) }
     }
     fun setClocks() = h.post {
         val live = cams.filter { it.ready && it.gopro }

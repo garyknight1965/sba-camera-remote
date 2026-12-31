@@ -98,10 +98,13 @@ object Clock {
         return byteArrayOf(0x0F, 0x0A) + fields(wall) + byteArrayOf((off shr 8).toByte(), off.toByte(), if (tz.inDaylightTime(Date(now))) 1 else 0)
     }
 
+    /** Far enough off to be worth setting. */
+    fun isOff(err: Long) = Math.abs(err) >= 500
+
     /** err = camera minus GPS, in ms */
     fun describe(err: Long, ref: String): String {
         val a = Math.abs(err)
-        if (a < 500) return "Clock matches $ref"
+        if (!isOff(err)) return "Clock matches $ref"
         val s = (a + 500) / 1000
         val size = if (a < 10_000) String.format(Locale.US, "%.1f s", a / 1000.0) else if (s < 120) "$s s"
             else if (s < 86400) "${s / 3600}h ${s / 60 % 60}m ${s % 60}s" else "${s / 86400} days"

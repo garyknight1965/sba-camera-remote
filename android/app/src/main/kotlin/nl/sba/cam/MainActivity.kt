@@ -50,6 +50,10 @@ class MainActivity : Activity() {
         setTextColor(if (main) Color.parseColor("#1B1503") else ink)
         background = shape(if (main) gold else card, if (main) gold else line, 12); stateListAnimator = null
         setOnClickListener { tap() } }
+    /** A setting that is on or off, saved as soon as it's tapped. */
+    private fun option(label: String, key: String, usual: Boolean) = Switch(this).apply {
+        text = label; textSize = 17f; setTextColor(ink); minHeight = dp(56); isChecked = RideService.settings(this@MainActivity).getBoolean(key, usual)
+        setOnCheckedChangeListener { _, v -> RideService.settings(this@MainActivity).edit().putBoolean(key, v).apply() } }
     private fun LinearLayout.put(v: View, top: Int = 12, w: Int = MATCH_PARENT, hgt: Int = WRAP_CONTENT) {
         addView(v, LinearLayout.LayoutParams(w, hgt).apply { topMargin = dp(top); gravity = Gravity.CENTER_HORIZONTAL }) }
 
@@ -89,12 +93,11 @@ class MainActivity : Activity() {
         set.put(button("+ Add camera") { addCamera() }, 14)
         set.put(button("Share an older ride") { olderRides() })
         clocks = button("Set camera clocks to GPS time") { withService { it.setClocks() } }; set.put(clocks)
+        set.put(option("Set GoPro clocks by itself when they connect", "autoClock", false))
         setMsg = text(15f, gold).apply { gravity = Gravity.CENTER }; set.put(setMsg)
         if (otherApps().isNotEmpty()) set.put(button("Close other camera apps") { closeOthers() })
         set.put(button("Spoken warnings") { warnings() })
-        set.put(Switch(this).apply { text = "Start one camera, start them all"; textSize = 17f; setTextColor(ink); minHeight = dp(56)
-            isChecked = RideService.settings(this@MainActivity).getBoolean("together", true)
-            setOnCheckedChangeListener { _, v -> RideService.settings(this@MainActivity).edit().putBoolean("together", v).apply() } })
+        set.put(option("Start one camera, start them all", "together", true))
         set.put(button("Start by itself when I ride off") { autoStart() })
         set.put(button("Handlebar button") { handlebar() })
         set.put(button("Share camera log") { shareLog() })

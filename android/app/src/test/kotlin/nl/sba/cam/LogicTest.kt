@@ -42,6 +42,7 @@ class LogicTest {
 
     @Test fun clockWords() {
         assertEquals("Clock matches GPS", Clock.describe(-300, "GPS"))
+        assertFalse(Clock.isOff(499)); assertTrue(Clock.isOff(-500)); assertEquals("Clock 0.5 s behind GPS", Clock.describe(-500, "GPS"))
         assertEquals("Clock 7.2 s behind GPS", Clock.describe(-7200, "GPS"))
         assertEquals("Clock 1h 0m 7s ahead of GPS", Clock.describe(3607000, "GPS"))
     }

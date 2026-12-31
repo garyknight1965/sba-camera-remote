@@ -14,10 +14,10 @@ tap() { # colour, name: finds the button by its colour on a screenshot
   echo "tap $2 at $XY"; adb shell input tap $XY
 }
 # a new version must install over an old one: fails if the signing key ever changes
-curl -fsSL -o old.apk https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.13/SBA-Cam-GPS-0.13.apk
+curl -fsSL -o old.apk https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.14/SBA-Cam-GPS-0.14.apk
 adb install -g old.apk
 adb install -r -g app.apk
-echo "update over 0.13 works: $(adb shell dumpsys package $P | grep versionName)"
+echo "update over 0.14 works: $(adb shell dumpsys package $P | grep versionName)"
 adb emu geo fix 5.9100 51.9800
 adb shell am start -W -n $P/.MainActivity
 sleep 6; adb emu geo fix 5.9101 51.9800; sleep 3
@@ -54,6 +54,8 @@ taptext() { # finds a button by (part of) its text, in any case
   echo "tap $1 at $XY"; adb shell input tap $XY; sleep 2
 }
 taptext "Settings"
+taptext "Set GoPro clocks by itself"; adb exec-out screencap -p > shots/13-autoclock.png
+adb shell run-as $P cat shared_prefs/settings.xml | grep -q 'name="autoClock" value="true"' || { echo "auto clock was not switched on"; exit 1; }
 for N in "Start by itself" "Handlebar button"; do adb shell input swipe 500 1800 500 700 600; sleep 1; done
 taptext "Start by itself"; adb exec-out screencap -p > shots/10-autostart.png; taptext "Start by itself\""; adb exec-out screencap -p > shots/10b-autostart-on.png; taptext "Done"
 taptext "Handlebar button"; adb exec-out screencap -p > shots/11-button.png; taptext "Close"
