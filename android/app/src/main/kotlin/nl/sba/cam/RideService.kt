@@ -494,6 +494,10 @@ class RideService : Service(), LocationListener {
             logging = false; armedAt = 0; Guard.cancel(this)
             out?.close(); out = null
             export(this)
+            // the command needs a moment to get there before Bluetooth is let go
+            if (settings(this).getBoolean("switchOff", false) && cams.count { it.switchOff() } > 0) {
+                h.postDelayed({ if (!logging) stopSelf() }, 1500); return@post
+            }
         }
         stopSelf()
     }

@@ -559,5 +559,13 @@ class GoPro(
     }
     /** The X3 was away and can't say whether it is still filming: count it as stopped, so one tap starts it. */
     fun countAsStopped() { if (insta) recording = false }
+    /** Switches a GoPro off, never one that is filming. It mustn't be connected to again: that would wake it up. */
+    fun switchOff(): Boolean {
+        if (!ready || !gopro || recording || erasing) return false
+        wanted = false; h.removeCallbacks(keepAlive)
+        trace("$label: switched off")
+        write(CMD, byteArrayOf(0x05))
+        return true
+    }
     fun hilight() { if (ready && gopro) write(CMD, byteArrayOf(0x18)) }
 }

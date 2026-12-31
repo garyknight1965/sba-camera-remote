@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         set.put(button("Spoken warnings") { warnings() })
         set.put(option("Start one camera, start them all", "together", true))
         set.put(button("Start by itself when I ride off") { autoStart() })
+        set.put(option("Switch the GoPros off when I end a ride", "switchOff", false))
         set.put(button("Handlebar button") { handlebar() })
         set.put(option("Test: read the X3's battery and status", "x3read", false))
         set.put(option("Test: send the phone's GPS to the X3", "x3gps", false))
@@ -287,7 +288,8 @@ class MainActivity : Activity() {
     private fun confirmEnd() {
         val busy = RideService.me?.cams?.any { it.recording } == true
         AlertDialog.Builder(this).setTitle("End the ride?")
-            .setMessage(if (busy) "A camera is still recording. Ending the ride saves the GPX but does not stop the camera." else "This saves the GPX and switches GPS off.")
+            .setMessage((if (busy) "A camera is still recording. Ending the ride saves the GPX but does not stop the camera." else "This saves the GPX and switches GPS off.") +
+                if (RideService.settings(this).getBoolean("switchOff", false)) "\n\nThe GoPros are switched off too, except one that is still recording." else "")
             .setPositiveButton("End ride") { _, _ -> RideService.me?.end() }
             .setNegativeButton("Keep riding", null).show()
     }

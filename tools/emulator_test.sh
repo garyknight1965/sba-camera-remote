@@ -59,8 +59,8 @@ adb shell run-as $P cat shared_prefs/settings.xml | grep -q 'name="autoClock" va
 for N in "Start by itself" "Handlebar button"; do adb shell input swipe 500 1800 500 700 600; sleep 1; done
 taptext "Start by itself"; adb exec-out screencap -p > shots/10-autostart.png; taptext "Start by itself\""; adb exec-out screencap -p > shots/10b-autostart-on.png; taptext "Done"
 taptext "Handlebar button"; adb exec-out screencap -p > shots/11-button.png; taptext "Close"
-adb shell input swipe 500 1800 500 700 600; sleep 1; taptext "Test: read the X3"; taptext "GPS to the X3"
-for K in x3read x3gps; do adb shell run-as $P cat shared_prefs/settings.xml | grep -q "name=\"$K\" value=\"true\"" || { echo "$K was not switched on"; exit 1; }; done
+adb shell input swipe 500 1800 500 700 600; sleep 1; taptext "Switch the GoPros off"; taptext "Test: read the X3"; taptext "GPS to the X3"
+for K in switchOff x3read x3gps; do adb shell run-as $P cat shared_prefs/settings.xml | grep -q "name=\"$K\" value=\"true\"" || { echo "$K was not switched on"; exit 1; }; done
 adb shell input swipe 500 500 500 2200 200; adb shell input swipe 500 500 500 2200 200; sleep 1
 taptext "Share an older ride"; adb exec-out screencap -p > shots/6-rides.png
 taptext "SBA ride"; adb exec-out screencap -p > shots/7-share.png; taptext "Trim and share"; sleep 3
