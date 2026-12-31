@@ -82,6 +82,15 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 - You're riding and nothing is recording, or you've been stopped for 10 minutes with a camera still recording.
 - **X3 battery:** a reminder after 45 minutes of filming, because the X3 doesn't report its battery. You can change the time.
 
+### Coming in 0.14 (being tested, not in the download yet)
+
+- **Start one camera and they all start.** Press record on a GoPro, or tap **Record** on any camera in the app, and the other connected cameras start too. The X3 follows, but its own button can't set the others off, because it doesn't tell the app what it's doing. It only starts cameras: when one stops, the others keep filming. You can switch it off in **Settings**.
+- **A GoPro that connects while the others are filming starts by itself**, for example after a battery change. One that you stopped in the app stays off.
+- **X3 after a battery change:** one tap on **Record** starts it again, and the app asks you to check its screen.
+- **An alert if Android shuts the app down during a ride**, spoken and as a notification. It took about five minutes in the emulator test. Opening the app saves the ride up to then.
+
+These have been tested in an emulator and with simulated cameras, not yet with real ones.
+
 ### What works
 
 | Camera | What works |
