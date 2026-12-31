@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.15/SBA-Cam-GPS-0.15.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.16/SBA-Cam-GPS-0.16.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.15).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.16).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.15.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.15/SBA-Cam-GPS-0.15.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.16.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.16/SBA-Cam-GPS-0.16.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -85,6 +85,18 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 ### Clocks that set themselves
 
 Switch on **Settings → Set GoPro clocks by itself when they connect**. When a GoPro connects and the phone has GPS, the app checks the camera's clock and sets it to GPS time if it's half a second or more off. It's off until you switch it on. It never starts setting a clock while a camera is filming, but waits until they have all stopped. The X3 and DJI cameras can't have their clocks set from the app. Not yet tried on a real camera.
+
+### New in 0.16, still being tested
+
+These are under **Settings → New, still being tested**. Each has its own switch and is off until you switch it on.
+
+- **Switch the GoPros off when I end a ride.** A GoPro that is still recording stays on. Tapping **START** afterwards wakes them up again. The X3 and DJI cameras have to be switched off by hand.
+- **Beep button to find a GoPro.** Adds **Beep** to each connected GoPro under Settings. It beeps for 20 seconds, and not while it's recording.
+- **Wake button for the X3.** Adds **Wake** to the X3's card when it isn't connected. Waking by Bluetooth has to be switched on in the camera.
+- **Read the X3's battery and status.** Shows its battery, card space and whether it's filming, and writes the answers in the camera log. The app doesn't act on them yet.
+- **Send the phone's GPS to the X3.** While the X3 films, the app sends it your position once a second, so Insta360 Studio may be able to show your speed and route. Switch it on before you connect the X3. If it works, your video files also hold where you rode, including your home.
+
+The X3 functions use commands that Insta360 hasn't published. None of these five has been tried on real cameras yet, so test them at home first.
 
 ### New in 0.14
 
