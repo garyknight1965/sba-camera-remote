@@ -67,7 +67,7 @@ class GoPro(
     @Volatile var clock = ""; private set
     @Volatile var clockBusy = false; private set
     var clockTries = 0
-    /** The clock was checked and is off, and the app may set it by itself: once per connection. */
+    /** The clock was checked and is off, and the app may set it by itself. Tried once per connection, or again when a recording got in between. */
     @Volatile var clockOff = false; private set
     private var reply: Pair<Int, (ByteArray?) -> Unit>? = null
     private var readId = 0x0E
@@ -123,7 +123,7 @@ class GoPro(
             val target = (w + latency + 200 + 999) / 1000 * 1000
             h.postDelayed({
                 // recording comes first: never change the time in the middle of a video
-                if (recording) clockDone("Clock not set, the camera started recording", null)
+                if (recording) { clockOff = true; clockDone("Clock not set, the camera started recording", null) }
                 else ask(if (local) Clock.setLocal(target) else Clock.setDateTime(target)) { p ->
                     if (p != null && p.size > 1 && p[1].toInt() == 0) checkClock(ref, now, true)
                     else if (!local) send(true)
