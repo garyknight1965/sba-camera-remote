@@ -233,15 +233,17 @@ class GoPro(
         reply = null; clockBusy = false; clock = ""; clockTries = 0; clockOff = false
         if (erasing) eraseDone("Lost connection to $label while erasing. Check its SD card on the camera")
         x3GpsDone(); x3GpsCode = 0; x3Reader = Insta.Reader(); x3Waiting = 0; x3Missed = 0; x3Asked = 0; x3Lines = 0; x3Battery = null; x3Free = null; x3State = null; x3Says = ""
-        queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23; mtuAsked = false
+        queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23; mtuAsked = false; x3Roomy = false
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
     }
 
+    private var lastDrop = ""
     private fun drop(why: String) {
         val was = ready
         close()
-        trace("$label: $why")
+        if (was || why != lastDrop) trace("$label: $why")   // not the same line every few seconds
+        lastDrop = why
         say(why, if (was) "$label: Bluetooth lost" else null)
         if (wanted) { auto = !gopro || device.bondState == BluetoothDevice.BOND_BONDED
             h.postDelayed({ if (wanted && gatt == null && scan == null) open() }, if (gopro) 2000 else 8000) }
@@ -288,7 +290,7 @@ class GoPro(
             if (dji) return djiSetup()
             if (insta) {
                 enqueue { gg -> if (!notify(gg, INSTA_N)) skip(); true }   // optional on the X3
-                if (x3Sending) enqueue { gg -> mtuAsked = true; if (!gg.requestMtu(185)) { mtuAsked = false; skip() }; true }   // a position in one piece instead of four
+                x3Room()
             }
             else {
                 for (c in listOf(CMD_R, SET_R, QUERY_R)) enqueue { gg -> notify(gg, c) }
@@ -306,6 +308,7 @@ class GoPro(
         override fun onMtuChanged(g: BluetoothGatt, n: Int, st: Int) {
             if (g !== gatt) return
             if (st == 0) mtu = n
+            if (insta) trace("$label: packet size $n${if (st != 0) ", refused ($st)" else ""}")
             if (mtuAsked) { mtuAsked = false; done(g, 0) }
         }
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = done(g, if (insta) 0 else st)
@@ -363,6 +366,13 @@ class GoPro(
     @Volatile var x3Says = ""; private set
     private val x3Reading get() = RideService.settings(ctx).getBoolean("x3read", false)
     private var x3Reader = Insta.Reader()
+    private var x3Roomy = false
+    /** Bigger packets, once per connection. Without them the X3 cuts every answer off after 20 bytes. */
+    private fun x3Room() {
+        if (x3Roomy || !(x3Reading || x3Sending)) return
+        x3Roomy = true
+        enqueue { gg -> mtuAsked = true; if (!gg.requestMtu(247)) { mtuAsked = false; skip() }; true }
+    }
     private var x3Seq = 1   // 1 is for start and stop
     private var x3Waiting = 0
     private var x3Missed = 0
@@ -381,6 +391,7 @@ class GoPro(
             if (!ready) return
             h.postDelayed(this, 5000)
             if (!x3Reading) { if (x3Says.isNotEmpty()) { x3Says = ""; changed(this@GoPro, null) }; return }
+            x3Room()   // for when the switch went on after it connected
             if (x3Missed >= 4) return            // it doesn't answer: leave it alone until it connects again
             if (x3Waiting != 0) {
                 x3Missed++
@@ -401,6 +412,7 @@ class GoPro(
     fun sendGps(ms: Long, lat: Double, lon: Double, speed: Double, course: Double, height: Double) {
         if (!insta || !ready) return
         if (!x3Sending || !(recording || x3State?.let { Insta.filming(it) } == true)) return x3GpsDone()
+        x3Room()
         if (queue.size > 6) { x3GpsSkipped++; return }   // start and stop mustn't have to wait behind GPS
         x3GpsSeq = if (x3GpsSeq >= 65_000) 60_001 else x3GpsSeq + 1
         val f = Insta.gps(x3GpsSeq, ms, lat, lon, speed, course, height); val room = maxOf(20, mtu - 3)

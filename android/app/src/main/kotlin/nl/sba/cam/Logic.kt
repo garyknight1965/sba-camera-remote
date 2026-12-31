@@ -74,7 +74,10 @@ object Insta {
     /** Bluetooth delivers in pieces: the first four bytes of a message are its whole length. */
     class Reader {
         private var buf = ByteArray(0)
+        /** On a link with small packets the X3 cuts its messages off. The next one then starts afresh and isn't the missing end. */
+        private fun starts(v: ByteArray) = v.size >= 7 && num(v, 0, 4) in 7L..4096L && v[4] in 4..6 && v[5].toInt() == 0 && v[6].toInt() == 0
         fun add(v: ByteArray): List<Msg> {
+            if (starts(v)) buf = ByteArray(0)
             buf += v
             val out = ArrayList<Msg>()
             while (buf.size >= 4) {

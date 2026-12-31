@@ -1,3 +1,11 @@
+## New in 0.17
+
+- **Read the X3's battery and status** should now work. The X3 did answer in 0.16, but every answer was cut off after 20 bytes. The app now asks for bigger Bluetooth packets, also when you switch the option on while the X3 is already connected.
+- **Send the phone's GPS to the X3** now uses the same bigger packets.
+- The camera log no longer repeats the same connection line every few seconds.
+
+This still has to be tried on a real X3.
+
 ## New in 0.16
 
 Five new functions, all under **Settings → New, still being tested**. Each has its own switch and is off until you switch it on.

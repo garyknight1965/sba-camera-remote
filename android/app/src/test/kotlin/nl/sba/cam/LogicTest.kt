@@ -326,6 +326,10 @@ class LogicTest {
         assertEquals(1, Insta.state(hex("0a0408011005"))); assertEquals(0, Insta.state(hex("0a00")))   // wrapped, as in an answer
         assertEquals(50, Insta.batteryNews(hex("0a0410321864"))); assertNull(Insta.batteryNews(hex("0a")))
         assertNull(Insta.fields(hex("12ff01"))); assertEquals(null to null, Insta.batteryAndCard(hex("0801")))
+        // what Gary's X3 did on 31 Dec 2026: a 24 byte answer cut off at 20, then other messages
+        val cut = Insta.Reader(); assertEquals(0, cut.add(hex("18000000040000c80002030000000000" + "0a060800")).size)
+        assertEquals(0, cut.add(hex("07000000050000")).size)
+        assertEquals(1, Insta.state(cut.add(msg(200, 4, "0a06080110051800")).single().body))
         val lost = Insta.Reader(); assertEquals(0, lost.add(hex("ffffffff0102")).size); assertEquals(1, lost.add(msg(200, 2, "")).size)
     }
 
