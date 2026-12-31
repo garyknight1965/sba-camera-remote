@@ -260,6 +260,55 @@ class LogicTest {
         val late = AutoStart(); at(late, 0, 100, 15f, ready = false); assertEquals(listOf(105), at(late, 105, 200, 15f))
     }
 
+    private fun a(rec: Boolean, ready: Boolean = true) = Cam("a", "HERO13", false, ready, rec)
+    private fun c4(rec: Boolean, ready: Boolean = true) = Cam("b", "Hero 4K", false, ready, rec)
+    private fun x(rec: Boolean, ready: Boolean = true) = Cam("x", "X3", true, ready, rec)
+    private fun Together.at(s: Int, vararg l: Cam, owed: Set<String> = emptySet(), on: Boolean = true) = check(100_000L + s * 1000, l.toList(), owed, on)
+    private val none = emptyList<String>()
+
+    @Test fun oneStartsAll() {
+        val w = Together(); assertEquals(none, w.at(0, a(false), c4(false), x(false))); assertEquals(none, w.at(5, a(false), c4(false), x(false)))
+        assertEquals(listOf("b", "x"), w.at(7, a(true), c4(false), x(false)))
+        assertEquals(none, w.at(8, a(true), c4(false), x(true))); assertEquals(none, w.at(9, a(true), c4(true), x(true)))
+        assertEquals(none, w.at(60, a(false), c4(true), x(true)))                                        // stops by itself: stays off
+        w.riderStopped("b"); assertEquals(none, w.at(70, a(false), c4(false), x(true)))
+        val y = Together(); y.at(0, a(false), x(false)); y.at(5, a(false), x(false)); assertEquals(listOf("a"), y.at(6, a(false), x(true)))   // X3 started in the app
+        val off = Together(); off.at(0, a(false), c4(false), on = false); off.at(5, a(false), c4(false), on = false)
+        assertEquals(none, off.at(6, a(true), c4(false), on = false))
+        val before = Together(); before.at(0, a(false), c4(false)); assertEquals(none, before.at(1, a(true), c4(false))); assertEquals(none, before.at(20, a(true), c4(false)))  // was filming when it connected
+    }
+
+    @Test fun recAndStopForAllAreLeftAlone() {
+        val w = Together(); w.at(0, a(false), c4(false)); w.at(5, a(false), c4(false)); w.started(listOf("a", "b"), 106_000)
+        assertEquals(none, w.at(7, a(true), c4(false))); assertEquals(none, w.at(12, a(true), c4(false))); assertEquals(none, w.at(30, a(true), c4(false)))
+        w.at(35, a(true), c4(true)); w.stopped(140_000)
+        assertEquals(none, w.at(41, a(false), c4(true), owed = setOf("b"))); assertEquals(none, w.at(60, a(false), c4(true)))   // b won't stop
+        w.at(65, a(false), c4(false)); assertEquals(listOf("b"), w.at(70, a(true), c4(false)))
+        val q = Together(); q.at(0, a(false), c4(false)); q.at(5, a(false), c4(false)); q.stopped(106_000); assertEquals(none, q.at(7, a(true), c4(false)))
+    }
+
+    @Test fun lateGoProJoins() {
+        fun go(): Together { val w = Together(); w.at(0, a(false), c4(false), x(false)); w.at(5, a(false), c4(false), x(false)); w.at(6, a(true), c4(false), x(false)); w.at(8, a(true), c4(true), x(true)); return w }
+        val w = go(); w.at(20, a(true), c4(false), x(true)); w.at(25, a(true), c4(false, false), x(true))   // empty battery: stops, then gone
+        assertEquals(none, w.at(90, a(true), c4(false), x(true))); assertEquals(listOf("b"), w.at(94, a(true), c4(false), x(true)))
+        assertEquals(none, w.at(99, a(true), c4(false), x(true)))                                          // tries once
+        val cut = go(); cut.at(20, a(true), c4(true, false), x(true)); cut.at(80, a(true), c4(true), x(true))   // battery pulled out: old answer first
+        assertEquals(none, cut.at(81, a(true), c4(false), x(true))); assertEquals(listOf("b"), cut.at(85, a(true), c4(false), x(true)))
+        val mine = go(); mine.riderStopped("b"); mine.at(20, a(true), c4(false), x(true)); mine.at(25, a(true), c4(false, false), x(true)); mine.at(90, a(true), c4(false), x(true))
+        assertEquals(none, mine.at(95, a(true), c4(false), x(true)))
+        val x3 = go(); x3.at(20, a(true), c4(true), x(true, false)); x3.at(80, a(true), c4(true), x(false)); assertEquals(none, x3.at(90, a(true), c4(true), x(false)))
+        val home = go(); home.at(20, a(true, false), c4(false), x(false)); home.at(90, a(true, false), c4(false, false), x(false)); home.at(200, a(true, false), c4(false), x(false))
+        assertEquals(none, home.at(210, a(true, false), c4(false), x(false)))                              // nothing is filming any more
+    }
+
+    @Test fun x3AfterABatteryChange() {
+        val w = Watch(); run(w, 0, 20) { listOf(g(), x(true)) }
+        assertEquals("Lost connection to X3. Check its battery", run(w, 25, 60) { listOf(g(), x(true, false)) }.single().second)
+        assertEquals(listOf(65 to "X3 is connected again. Check that it is recording"), run(w, 65, 200) { listOf(g(), x(false)) })
+        val short = Watch(); run(short, 0, 20) { listOf(g(), x(true)) }; run(short, 25, 25) { listOf(g(), x(true, false)) }
+        assertEquals(listOf(30 to "X3 is connected again. Check that it is recording"), run(short, 30, 200) { listOf(g(), x(false)) })
+    }
+
     @Test fun handlebarButton() {
         val m = BtHome.parse(b(0x44, 0x00, 7, 0x01, 100, 0x3A, 1))!!
         assertEquals(7, m.packet); assertEquals(BtHome.PRESS, m.event); assertFalse(m.locked)

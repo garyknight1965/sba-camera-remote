@@ -466,5 +466,7 @@ class GoPro(
         } else if (dji) recSeq = djiSend(0x1D, 0x03, Dji.shutter(on), 0x01)
         else write(CMD, byteArrayOf(0x01, 0x01, if (on) 1 else 0))
     }
+    /** The X3 was away and can't say whether it is still filming: count it as stopped, so one tap starts it. */
+    fun countAsStopped() { if (insta) recording = false }
     fun hilight() { if (ready && gopro) write(CMD, byteArrayOf(0x18)) }
 }

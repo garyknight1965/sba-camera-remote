@@ -14,10 +14,10 @@ tap() { # colour, name: finds the button by its colour on a screenshot
   echo "tap $2 at $XY"; adb shell input tap $XY
 }
 # a new version must install over an old one: fails if the signing key ever changes
-curl -fsSL -o old.apk https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.12/SBA-Cam-GPS-0.12.apk
+curl -fsSL -o old.apk https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.13/SBA-Cam-GPS-0.13.apk
 adb install -g old.apk
 adb install -r -g app.apk
-echo "update over 0.12 works: $(adb shell dumpsys package $P | grep versionName)"
+echo "update over 0.13 works: $(adb shell dumpsys package $P | grep versionName)"
 adb emu geo fix 5.9100 51.9800
 adb shell am start -W -n $P/.MainActivity
 sleep 6; adb emu geo fix 5.9101 51.9800; sleep 3
@@ -74,6 +74,16 @@ taptext "Done"; taptext 'START'; want "after START" 1
 taptext "Close app"; want "after Close app" 0
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null
 want "opened again after Close app" 1
+# shut down in the middle of a ride: the app has to say so
+tap e5383b REC; sleep 12; adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell run-as $P ls files | grep -q ride.csv || { echo "no ride was running"; exit 1; }
+adb shell run-as $P kill -9 $(adb shell pidof $P)
+want "after being shut down" 0
+for n in $(seq 1 45); do adb shell dumpsys notification --noredact | grep -q "SBA Cam was shut down" && break; sleep 10; done
+adb shell dumpsys notification --noredact | grep "SBA Cam was shut down" | head -1 || { echo "nobody was told"; exit 1; }
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity >/dev/null; sleep 4
+adb exec-out screencap -p > shots/12-after-shutdown.png
+adb shell run-as $P ls files | grep -q ride.csv && { echo "the ride was not saved"; exit 1; } || true
 rm -f shots/now.png
 adb logcat -d | grep -A15 "FATAL EXCEPTION\|ANR in nl.sba.cam" && exit 1 || true
 python3 - <<'PY'

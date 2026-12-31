@@ -117,6 +117,8 @@ class RideService : Service(), LocationListener {
     private val watch = Watch()
     private val confirm = Confirm()
     private val auto = AutoStart()
+    private val together = Together()
+    private var armedAt = 0L
     private var autoAt = 0L
     private var speaker: Speaker? = null
     private var lastTick = 0L
@@ -132,7 +134,7 @@ class RideService : Service(), LocationListener {
     }
 
     private val tick = object : Runnable {
-        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); warn(); byItself(); keepButton(); h.postDelayed(this, 5000) }
+        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); follow(); warn(); byItself(); keepButton(); guard(); h.postDelayed(this, 5000) }
     }
 
     /** Nothing is running and nobody is looking: let go of GPS and the cameras. Never during a ride. */
@@ -285,11 +287,12 @@ class RideService : Service(), LocationListener {
         val c = cams.find { it.device.address == d.address } ?: camera(d, name).also { cams.add(it) }
         c.connect(false)
     }
-    fun forget(c: GoPro) = h.post { prefs().edit().remove(c.device.address).apply(); c.disconnect(); cams.remove(c); watch.forget(c.device.address) }
+    fun forget(c: GoPro) = h.post { prefs().edit().remove(c.device.address).apply(); c.disconnect(); cams.remove(c); watch.forget(c.device.address); together.forget(c.device.address) }
     fun reconnect(c: GoPro) = h.post { c.connect(false) }
     fun disconnect(c: GoPro) = h.post { c.disconnect() }
     fun one(c: GoPro) = h.post {
         if (!c.recording) { startLog(); watch.atStart(listOf(seen(c))).forEach { warning(it) } }
+        else together.riderStopped(c.device.address)
         confirm.expect(listOf(c.device.address), !c.recording, SystemClock.elapsedRealtime())
         shutter(c, !c.recording)
     }
@@ -306,9 +309,23 @@ class RideService : Service(), LocationListener {
         if (e != null) {
             if (c.recording && e.endsWith("started")) startLog()   // also when REC is pressed on the camera itself
             event(e)
+            // a STOP it missed still has to be sent, so then it stays as it was
+            if (c.insta && c.ready && c.recording && e.endsWith(": connected") && c.device.address !in watch.owed) c.countAsStopped()
             note()
-            if (me != null) warn()
+            if (me != null) { follow(); warn() }
         }
+    }
+
+    /** One camera started, so the others follow. Also for a GoPro that connects while the others are filming. */
+    private fun follow() {
+        val t = SystemClock.elapsedRealtime()
+        val ids = together.check(t, cams.filter { !it.erasing }.map { seen(it) }, watch.owed, settings(this).getBoolean("together", true))
+        if (ids.isEmpty()) return
+        val go = cams.filter { it.device.address in ids }
+        event("Started with the others: " + go.joinToString { it.label }); trace("Started with the others: " + go.joinToString { it.label })
+        confirm.expect(cams.filter { it.ready && (it.recording || it in go) }.map { it.device.address }, true, t)
+        watch.atStart(go.map { seen(it) }).forEach { warning(it) }
+        go.forEach { shutter(it, true) }
     }
 
     /** GoPros say whether they record. The X3 doesn't, so it only counts when no GoPro is connected. */
@@ -333,7 +350,8 @@ class RideService : Service(), LocationListener {
         val newRide = !logging
         if (!logging) startLog()
         event(why)
-        if (rec) auto.stopped()
+        if (rec) { auto.stopped(); together.stopped(SystemClock.elapsedRealtime()) }
+        else together.started(live.map { it.device.address }, SystemClock.elapsedRealtime())
         confirm.expect(live.filter { it.recording == rec || it.insta }.map { it.device.address }, on, SystemClock.elapsedRealtime())
         // the X3 can't say whether it records (a new battery, say), so it always gets the command
         live.forEach { if (it.recording == rec || it.insta) shutter(it, !rec) }
@@ -426,6 +444,13 @@ class RideService : Service(), LocationListener {
         note()
     }
 
+    /** If Android shuts the app down during a ride, an alarm that is no longer put off tells the rider. */
+    private fun guard() {
+        val t = SystemClock.elapsedRealtime()
+        if (!logging || armedAt > 0 && t - armedAt < 60_000) return
+        armedAt = t; Guard.arm(this)
+    }
+
     private fun age(l: Location) = (SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000
 
     override fun onLocationChanged(l: Location) {
@@ -461,7 +486,7 @@ class RideService : Service(), LocationListener {
         if (logging) {
             endedAt = SystemClock.elapsedRealtime()
             event("Ride ended")
-            logging = false
+            logging = false; armedAt = 0; Guard.cancel(this)
             out?.close(); out = null
             export(this)
         }

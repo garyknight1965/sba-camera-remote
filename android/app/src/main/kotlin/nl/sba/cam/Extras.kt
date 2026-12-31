@@ -21,6 +21,60 @@ class AutoStart {
     fun stopped() { done = true; still = 0 }
 }
 
+/**
+ * Start one camera and the others start too, also one that connects later. It never stops a camera.
+ * No Android in here, so it can be tested. Times in ms.
+ */
+class Together {
+    private class Mem { var here = 0L; var gone = 0L; var rec = false; var asked = 0L; var tried = false; var byRider = false; var byItself = false }
+    private val mem = HashMap<String, Mem>()
+    /** The cameras are filming together. */
+    private var on = false
+    private var quiet = 0L
+
+    /** REC was pressed for all of them: these already got their start. */
+    fun started(ids: List<String>, t: Long) {
+        on = true; quiet = 0
+        mem.values.forEach { it.byRider = false; it.byItself = false }
+        ids.forEach { val m = mem.getOrPut(it) { Mem() }; m.asked = t; m.tried = true }
+    }
+    /** STOP was pressed for all of them. One that reports its start just after that mustn't set them all off again. */
+    fun stopped(t: Long) { on = false; quiet = t + 5000 }
+    /** One camera was stopped in the app: leave that one alone. */
+    fun riderStopped(id: String) { mem.getOrPut(id) { Mem() }.byRider = true }
+    fun forget(id: String) { mem.remove(id) }
+
+    /** Gives the cameras to start now. [owed] are the ones that still have to stop. */
+    fun check(t: Long, cams: List<Cam>, owed: Set<String>, enabled: Boolean): List<String> {
+        var first: Cam? = null
+        for (c in cams) {
+            val m = mem.getOrPut(c.id) { Mem() }
+            if (!c.ready) { if (m.here > 0) { m.here = 0; m.gone = t }; continue }
+            if (m.here == 0L) {
+                m.here = t; m.tried = false
+                // an empty battery also looks like a stop. Away this long means it was switched off, so it may start again
+                if (m.gone > 0 && t - m.gone >= 20_000) m.byItself = false
+            } else if (t - m.here >= SETTLE) {
+                if (c.recording && !m.rec) { m.byRider = false; m.byItself = false
+                    if (c.id !in owed && t >= quiet && !(m.asked > 0 && t - m.asked < 15_000)) first = c }
+                if (!c.recording && m.rec) m.byItself = true
+            }
+            m.rec = c.recording
+        }
+        val filming = cams.filter { it.ready && it.recording && it.id !in owed }
+        val start = first?.takeIf { f -> !on || filming.none { it.id != f.id } }
+        if (start != null) { on = true; mem.values.forEach { it.byRider = false; it.byItself = false } }
+        else if (cams.none { it.recording } && mem.values.none { it.asked > 0 && t - it.asked < 15_000 }) on = false
+        if (!enabled || !on || filming.isEmpty()) return emptyList()
+        return cams.filter { c -> val m = mem.getValue(c.id)
+            c.ready && !c.recording && c.id !in owed && !m.byRider && !m.byItself &&
+                // the X3 can't say what it is doing, so when it connects later that is up to the rider
+                if (start != null) !(m.asked > 0 && t - m.asked < 8000) else !m.tried && !c.insta && t - m.here >= SETTLE
+        }.map { c -> mem.getValue(c.id).let { it.asked = t; it.tried = true }; c.id }
+    }
+    private companion object { const val SETTLE = 3000L }   // first let a camera tell us what it's doing
+}
+
 /** Says that REC or STOP really worked, as soon as every camera has reported it. */
 class Confirm {
     private var ids = emptySet<String>(); private var on = false; private var at = 0L

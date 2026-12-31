@@ -37,6 +37,7 @@
             android:name=".RideService"
             android:exported="false"
             android:foregroundServiceType="location|connectedDevice" />
+        <receiver android:name=".Guard" android:exported="false" />
         <!-- Android Auto. In a real vehicle it only shows when the app comes from Google Play -->
         <service
             android:name=".CarService"

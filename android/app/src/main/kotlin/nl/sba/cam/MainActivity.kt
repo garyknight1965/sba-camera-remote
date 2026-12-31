@@ -92,6 +92,9 @@ class MainActivity : Activity() {
         setMsg = text(15f, gold).apply { gravity = Gravity.CENTER }; set.put(setMsg)
         if (otherApps().isNotEmpty()) set.put(button("Close other camera apps") { closeOthers() })
         set.put(button("Spoken warnings") { warnings() })
+        set.put(Switch(this).apply { text = "Start one camera, start them all"; textSize = 17f; setTextColor(ink); minHeight = dp(56)
+            isChecked = RideService.settings(this@MainActivity).getBoolean("together", true)
+            setOnCheckedChangeListener { _, v -> RideService.settings(this@MainActivity).edit().putBoolean("together", v).apply() } })
         set.put(button("Start by itself when I ride off") { autoStart() })
         set.put(button("Handlebar button") { handlebar() })
         set.put(button("Share camera log") { shareLog() })
@@ -267,7 +270,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        RideService.recover(this)
+        RideService.recover(this); Guard.clear(this)
         RideService.phoneOpen = true; RideService.awaySince = 0
         if (!RideService.ended && RideService.allowed(this, ACCESS_FINE_LOCATION)) startRide()
         ui.post(refresh)

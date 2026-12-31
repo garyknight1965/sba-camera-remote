@@ -89,14 +89,17 @@ class Watch {
         for (c in cams) {
             val m = mem.getOrPut(c.id) { Mem() }
             if (c.ready) {
+                // the X3 can't say whether it went on filming while it was away
+                val unsure = !m.here && c.insta && m.wasRec && !c.recording && m.stopAt == 0L
                 if (!m.here) { m.here = true; m.lateAt = if (filming && !c.recording && !m.wasRec) t else 0 }
                 if (m.lateAt > 0) {
                     if (!filming || c.recording || m.askedOn > 0 || m.stopAt > 0) m.lateAt = 0
                     else if (t - m.lateAt >= 8000) { m.lateAt = 0   // first let it tell us what it's doing
                         say += if (c.insta) "${c.name} is connected. Check if it is recording" else "${c.name} is connected but not recording" }
                 }
-                if (m.lostTold) say += if (c.insta && m.stopAt == 0L) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
+                if (m.lostTold || unsure) say += if (c.insta && m.stopAt == 0L) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
                 m.lost = 0; m.lostTold = false
+                if (unsure) m.wasRec = false
                 if (m.wasRec && !c.recording && m.stopAt == 0L && !(m.askedOff > 0 && t - m.askedOff < 15_000)) say += "${c.name} stopped recording"
                 if (m.stopAt > 0) {
                     if (m.readyAt == 0L) m.readyAt = t
