@@ -1,5 +1,10 @@
 ## New in 0.18
 
+The app now uses the battery and card space the X3 reports. For this, **Settings → Read the X3's battery and status** has to be on.
+
+- **Spoken battery warnings for the X3** at 20% and 10%, and at 30% or less when you press **REC**, the same as for the GoPros. The reminder after 45 minutes of filming is only used when the X3 doesn't report.
+- **Pre-ride check** gives the X3's battery and free card space. It says "Not ready yet" at 30% or less, or with less than 30 GB free.
+- The X3's battery also shows in Android Auto and in the spoken camera status.
 - The warning "The X3 doesn't report back" is gone from the X3's card while the camera reports its battery and status. It comes back when **Read the X3's battery and status** is off, or when the X3 stops answering.
 
 ## New in 0.17

@@ -1,8 +1,8 @@
 package nl.sba.cam
 
-/** What the warnings need to know about one camera. */
+/** What the warnings need to know about one camera. The battery is null for an X3 that doesn't report. */
 class Cam(val id: String, val name: String, val insta: Boolean, val ready: Boolean, val recording: Boolean,
-    val battery: Long? = null, val secondsLeft: Long? = null, val hot: Boolean = false, val usedMs: Long = 0)
+    val battery: Long? = null, val secondsLeft: Long? = null, val hot: Boolean = false, val usedMs: Long = 0, val freeGb: Long? = null)
 
 /** What the pre-ride check says: the verdict first, then one line per camera. */
 object PreRide {
@@ -15,8 +15,15 @@ object PreRide {
         var bad = !gps; var unknown = false
         val lines = cams.map { c ->
             if (!c.ready) { bad = true; "${c.name} is not connected" }
-            else if (c.insta) { unknown = true; val m = c.usedMs / 60_000
+            else if (c.insta && c.battery == null) { unknown = true; val m = c.usedMs / 60_000
                 "${c.name} is connected. Check its battery and card yourself" + if (m > 0) ". It has filmed for $m minutes on this battery" else "" }
+            else if (c.insta) {   // it gives free space, not the filming time left. 30 GB is roughly half an hour at its best quality
+                val b = c.battery!!; val s = c.freeGb
+                if (s == null) unknown = true
+                val low = b <= 30; val full = s != null && s < 30
+                if (low || full) bad = true
+                "${c.name} battery $b percent" + (if (low) ", that's low" else "") + (if (s == null) ", card unknown" else ", $s gigabytes free") + if (full) ", that's not much" else ""
+            }
             else {
                 val b = c.battery?.takeIf { it > 0 }; val s = c.secondsLeft
                 if (b == null || s == null) unknown = true
@@ -39,6 +46,7 @@ class Watch {
         var stopAt = 0L; var stopTry = 0L; var stopTries = 0; var stopTold = 0; var readyAt = 0L   // a STOP not yet confirmed
         var here = false; var lateAt = 0L   // connected while the others were already recording
         var battery = 100; var left = Long.MAX_VALUE; var hot = false; var used = 0L
+        var blind = 0L   // since when the X3 is connected without saying how full its battery is
     }
     private val mem = HashMap<String, Mem>()
     private var gpsTold = false
@@ -64,7 +72,7 @@ class Watch {
 
     private fun step(b: Long) = if (b <= 10) 10 else if (b <= 20) 20 else 100
     /** Said when REC is pressed, while there is still time to swap a battery. */
-    fun atStart(cams: List<Cam>): List<String> = cams.filter { it.ready && !it.insta && (it.battery ?: 0) in 1..30 }.map { c ->
+    fun atStart(cams: List<Cam>): List<String> = cams.filter { it.ready && (it.battery ?: 0) in 1..30 }.map { c ->
         val m = mem.getOrPut(c.id) { Mem() }
         m.battery = minOf(m.battery, step(c.battery!!))   // so the normal warning doesn't repeat it straight away
         "${c.name} battery is only ${c.battery} percent"
@@ -137,9 +145,11 @@ class Watch {
                 else if (!m.lostTold && t - m.lost >= 20_000) { m.lostTold = true; say += "Lost connection to ${c.name}. Check its battery" }
             }
             if (c.insta) {
+                if (!c.ready || c.battery != null || m.blind == 0L) m.blind = t
                 val used = c.usedMs / 60_000
                 if (usedLimit == 0 || used < usedLimit) m.used = usedLimit.toLong()
-                else if (used >= m.used) { m.used = used + 15; say += "Check the ${c.name} battery. It has filmed for $used minutes" }
+                else if (used >= m.used && t - m.blind >= 30_000) {   // it needs a moment after connecting
+                     m.used = used + 15; say += "Check the ${c.name} battery. It has filmed for $used minutes" }
             }
         }
 

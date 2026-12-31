@@ -102,7 +102,7 @@ class Confirm {
         /** The answer to a long press on the handlebar button. */
         fun status(cams: List<Cam>): String = if (cams.isEmpty()) "No cameras added" else cams.joinToString(". ") { c ->
             if (!c.ready) "${c.name} is not connected"
-            else if (c.insta) if (c.recording) "Start was sent to ${c.name}" else "${c.name} is connected"
+            else if (c.insta) if (c.recording) "Start was sent to ${c.name}" else "${c.name} is connected" + (c.battery?.let { ", battery $it percent" } ?: "")
             else "${c.name} is ${if (c.recording) "recording" else "not recording"}" + (c.battery?.takeIf { it > 0 }?.let { ", battery $it percent" } ?: "") }
     }
 }

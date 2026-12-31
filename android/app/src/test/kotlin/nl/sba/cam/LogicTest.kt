@@ -230,6 +230,20 @@ class LogicTest {
         assertFalse(OtherApps.isCameraApp("DJI Fly", "dji.go.v5")); assertFalse(OtherApps.isCameraApp("SBA Cam GPS", "nl.sba.cam"))
     }
 
+    @Test fun x3ThatReports() {
+        fun x(bat: Long?, free: Long? = 510, rec: Boolean = false, used: Long = 0, ready: Boolean = true) = Cam("x", "X3", true, ready, rec, bat, usedMs = used, freeGb = free)
+        assertEquals(listOf("Ready to ride", "X3 battery 80 percent, 510 gigabytes free", "GPS is ready"), PreRide.report(listOf(x(80)), true))
+        assertEquals(listOf("Not ready yet", "X3 battery 25 percent, that's low, 12 gigabytes free, that's not much", "GPS is ready"), PreRide.report(listOf(x(25, 12)), true))
+        assertEquals("Nearly ready", PreRide.report(listOf(x(80, null)), true)[0])
+        // the real level instead of the 45 minutes
+        assertEquals(listOf("X3 battery 20 percent", "X3 battery 10 percent"), run(Watch(), 0, 4000, limit = 45) { listOf(x(100L - it / 40, rec = true, used = it * 1000L)) }.map { it.second })
+        // its connection drops and comes back after an hour of filming: no old reminder in between
+        assertEquals(emptyList<Any>(), run(Watch(), 0, 60, limit = 45) { listOf(x(if (it in 20..34) null else 70, ready = it !in 20..29, used = 3_600_000)) })
+        // it stops reporting: back to counting
+        assertEquals("Check the X3 battery. It has filmed for 60 minutes", run(Watch(), 0, 100, limit = 45) { listOf(x(if (it < 20) 70 else null, rec = true, used = 3_600_000)) }.single().second)
+        assertEquals(listOf("X3 battery is only 28 percent"), Watch().atStart(listOf(x(28))))
+        assertEquals("X3 is connected, battery 80 percent", Confirm.status(listOf(x(80))))
+    }
     private val x3on = Cam("x", "X3", true, true, true); private val hero = Cam("b", "Hero 4K", false, true, true, 70)
 
     @Test fun saysThatItWorked() {

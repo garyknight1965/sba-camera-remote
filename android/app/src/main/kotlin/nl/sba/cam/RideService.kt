@@ -244,8 +244,8 @@ class RideService : Service(), LocationListener {
         cams.filter { it.device.address in again }.forEach { event("${it.label}: STOP sent again"); trace("${it.label}: STOP sent again"); it.shutter(false) }
     }
     fun seen() = cams.map { seen(it) }
-    private fun seen(c: GoPro) = Cam(c.device.address, c.label, c.insta, c.ready, c.recording, c.status[Status.BATTERY],
-        c.status[Status.VIDEO_LEFT], c.status[Status.HOT] == 1L, if (c.insta) used(c) else 0)
+    private fun seen(c: GoPro) = Cam(c.device.address, c.label, c.insta, c.ready, c.recording, if (c.insta) c.x3Level?.toLong() else c.status[Status.BATTERY],
+        c.status[Status.VIDEO_LEFT], c.status[Status.HOT] == 1L, if (c.insta) used(c) else 0, c.x3FreeGb)
     /** Good news: shown and said, without the buzz of a warning. */
     private fun tell(text: String) {
         message = SimpleDateFormat("HH:mm", Locale.US).format(Date()) + "  " + text
@@ -281,7 +281,7 @@ class RideService : Service(), LocationListener {
         h.postDelayed({ if (s.problem.isNotEmpty()) message = s.problem }, 3000)
     }
 
-    /** The X3 never says how full its battery is, so count how long it films on it. A night off counts as charged. */
+    /** For when the X3 doesn't say how full its battery is: count how long it films on it. A night off counts as charged. */
     private fun used(c: GoPro) = settings(this).getLong("used" + c.device.address, 0)
     fun usedMinutes(c: GoPro) = used(c) / 60_000
     fun newBattery(c: GoPro) = h.post { settings(this).edit().putLong("used" + c.device.address, 0).apply(); warn() }

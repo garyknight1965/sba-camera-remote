@@ -362,10 +362,13 @@ class GoPro(
         changed(this, event)
     }
 
-    // ---- X3 test: ask what it's doing and write that in the camera log. The app doesn't act on it yet
+    // ---- X3 test: ask what it's doing and write that in the camera log. Its battery and card are used for the warnings and the pre-ride check
     @Volatile var x3Says = ""; private set
     /** It gives its battery and what it's doing, so there's no need to look at its screen. */
     val x3Reports get() = x3Reading && x3Battery != null && x3State != null && x3Missed < 4
+    /** Battery in percent and free card space, null when it doesn't report. */
+    val x3Level get() = if (x3Reports) x3Battery else null
+    val x3FreeGb get() = if (x3Reports) x3Free?.let { it / 1_000_000_000 } else null
     private val x3Reading get() = RideService.settings(ctx).getBoolean("x3read", false)
     private var x3Reader = Insta.Reader()
     private var x3Roomy = false
@@ -382,7 +385,7 @@ class GoPro(
     private var x3Lines = 0
     private var x3Options = 0
     @Volatile private var x3Battery: Int? = null
-    private var x3Free: Long? = null
+    @Volatile private var x3Free: Long? = null
     @Volatile private var x3State: Int? = null
     private fun x3Ask(code: Int, body: ByteArray = ByteArray(0)): Int {
         x3Seq = if (x3Seq >= 60_000) 2 else x3Seq + 1
