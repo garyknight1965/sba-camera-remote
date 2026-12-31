@@ -52,6 +52,16 @@ object Insta {
     fun ask(code: Int, seq: Int, body: ByteArray = ByteArray(0)) = byteArrayOf((16 + body.size).toByte(), 0, 0, 0, 0x04, 0, 0, code.toByte(), (code shr 8).toByte(),
         0x02, seq.toByte(), (seq shr 8).toByte(), 0, 0x80.toByte(), 0, 0) + body
 
+    /** One GPS position for the X3's video: time, latitude, longitude, speed in m/s, direction and height. */
+    fun gps(seq: Int, ms: Long, lat: Double, lon: Double, speed: Double, course: Double, height: Double): ByteArray {
+        val p = java.nio.ByteBuffer.allocate(53).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .putLong(Math.floorDiv(ms, 1000L)).putShort(Math.floorMod(ms, 1000L).toShort()).put('A'.code.toByte())
+            .putDouble(Math.abs(lat)).put((if (lat >= 0) 'N' else 'S').code.toByte())
+            .putDouble(Math.abs(lon)).put((if (lon >= 0) 'E' else 'W').code.toByte())
+            .putDouble(speed).putDouble(course).putDouble(height).array()
+        return ask(53, seq, byteArrayOf(0x0A, 53) + p)
+    }
+
     /** code is 200 for a good answer, or 0x2000 and up for something the camera tells by itself. */
     class Msg(val code: Int, val seq: Int, val body: ByteArray)
 

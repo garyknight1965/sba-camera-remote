@@ -232,8 +232,8 @@ class GoPro(
         stopScan()
         reply = null; clockBusy = false; clock = ""; clockTries = 0; clockOff = false
         if (erasing) eraseDone("Lost connection to $label while erasing. Check its SD card on the camera")
-        x3Reader = Insta.Reader(); x3Waiting = 0; x3Missed = 0; x3Asked = 0; x3Lines = 0; x3Battery = null; x3Free = null; x3State = null; x3Says = ""
-        queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23
+        x3GpsDone(); x3GpsCode = 0; x3Reader = Insta.Reader(); x3Waiting = 0; x3Missed = 0; x3Asked = 0; x3Lines = 0; x3Battery = null; x3Free = null; x3State = null; x3Says = ""
+        queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23; mtuAsked = false
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
     }
@@ -286,7 +286,10 @@ class GoPro(
             if (g !== gatt) return
             if (g.getService(service) == null) return drop("Control service not found")
             if (dji) return djiSetup()
-            if (insta) enqueue { gg -> if (!notify(gg, INSTA_N)) skip(); true }   // optional on the X3
+            if (insta) {
+                enqueue { gg -> if (!notify(gg, INSTA_N)) skip(); true }   // optional on the X3
+                if (x3Sending) enqueue { gg -> mtuAsked = true; if (!gg.requestMtu(185)) { mtuAsked = false; skip() }; true }   // a position in one piece instead of four
+            }
             else {
                 for (c in listOf(CMD_R, SET_R, QUERY_R)) enqueue { gg -> notify(gg, c) }
                 write(QUERY, byteArrayOf(0x53) + Status.ALL.map { it.toByte() }.toByteArray())
@@ -303,7 +306,7 @@ class GoPro(
         override fun onMtuChanged(g: BluetoothGatt, n: Int, st: Int) {
             if (g !== gatt) return
             if (st == 0) mtu = n
-            if (dji && mtuAsked) { mtuAsked = false; done(g, 0) }
+            if (mtuAsked) { mtuAsked = false; done(g, 0) }
         }
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = done(g, if (insta) 0 else st)
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = done(g, st)
@@ -318,7 +321,7 @@ class GoPro(
 
     private fun incoming(g: BluetoothGatt, id: UUID, v: ByteArray) {
         if (g !== gatt) return
-        if (insta) { if (x3Reading) x3Reader.add(v).forEach { x3Got(it) }; return }
+        if (insta) { if (x3Reading || x3Sending) x3Reader.add(v).forEach { x3Got(it) }; return }
         if (dji) { reader.add(v).forEach { if (g === gatt) djiGot(it) }; return }
         val p = asm.getOrPut(id) { Assembler() }.add(v) ?: return
         if (id == QUERY_R) {
@@ -387,8 +390,33 @@ class GoPro(
             x3Waiting = x3Ask(Insta.STATUS)
         }
     }
+    // ---- X3 test: put the phone's GPS in its video
+    private val x3Sending get() = RideService.settings(ctx).getBoolean("x3gps", false)
+    private var x3GpsSent = 0
+    private var x3GpsSkipped = 0
+    private var x3GpsCode = 0
+    private var x3GpsSeq = 60_000   // these numbers are only for GPS
+    fun sendGps(ms: Long, lat: Double, lon: Double, speed: Double, course: Double, height: Double) {
+        if (!insta || !ready) return
+        if (!x3Sending || !(recording || x3State?.let { Insta.filming(it) } == true)) return x3GpsDone()
+        if (queue.size > 6) { x3GpsSkipped++; return }   // start and stop mustn't have to wait behind GPS
+        x3GpsSeq = if (x3GpsSeq >= 65_000) 60_001 else x3GpsSeq + 1
+        val f = Insta.gps(x3GpsSeq, ms, lat, lon, speed, course, height); val room = maxOf(20, mtu - 3)
+        for (i in f.indices step room) write(INSTA_W, f.copyOfRange(i, minOf(f.size, i + room)))
+        if (x3GpsSent++ == 0) trace("$label: sending GPS, ${if (mtu - 3 >= f.size) "in one piece" else "in pieces of $room"}")
+    }
+    private fun x3GpsDone() {
+        if (x3GpsSent > 0) trace("$label: GPS positions sent: $x3GpsSent, skipped: $x3GpsSkipped")
+        x3GpsSent = 0; x3GpsSkipped = 0
+    }
+
     private fun x3Log(text: String) { if (x3Lines++ < 300) trace("$label says: $text") }
     private fun x3Got(m: Insta.Msg) {
+        if (m.seq > 60_000 && m.code < 0x2000) {   // the answer to a position: only worth a line when it changes
+            if (m.code != x3GpsCode) x3Log("GPS ${if (m.code == 200) "accepted" else "refused (${m.code})"} [${m.body.take(48).joinToString("") { "%02x".format(it) }}]")
+            x3GpsCode = m.code; return
+        }
+        if (!x3Reading) return
         val raw = m.body.take(48).joinToString("") { "%02x".format(it) }
         if (m.seq == x3Waiting && m.code < 0x2000) { x3Waiting = 0; x3Missed = 0 }
         val status = m.code == 200 && m.seq == x3Seq || m.code == 0x2010

@@ -329,6 +329,16 @@ class LogicTest {
         val lost = Insta.Reader(); assertEquals(0, lost.add(hex("ffffffff0102")).size); assertEquals(1, lost.add(msg(200, 2, "")).size)
     }
 
+    @Test fun gpsForTheX3() {
+        val f = Insta.gps(60_001, 1_798_748_400_250, 51.98, -5.91, 22.5, 270.0, 41.0)
+        assertEquals(71, f.size); assertArrayEquals(b(71, 0, 0, 0, 4, 0, 0, 53, 0, 2, 0x61, 0xEA, 0, 0x80, 0, 0, 0x0A, 53), f.copyOf(18))
+        val p = java.nio.ByteBuffer.wrap(f, 18, 53).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals(1_798_748_400L, p.getLong()); assertEquals(250, p.getShort().toInt()); assertEquals('A'.code, p.get().toInt())
+        assertEquals(51.98, p.getDouble(), 0.0); assertEquals('N'.code, p.get().toInt()); assertEquals(5.91, p.getDouble(), 0.0); assertEquals('W'.code, p.get().toInt())
+        assertEquals(22.5, p.getDouble(), 0.0); assertEquals(270.0, p.getDouble(), 0.0); assertEquals(41.0, p.getDouble(), 0.0)
+        val r = Insta.Reader(); assertEquals(listOf(53), f.toList().chunked(20).flatMap { r.add(it.toByteArray()) }.map { it.code })
+    }
+
     @Test fun handlebarButton() {
         val m = BtHome.parse(b(0x44, 0x00, 7, 0x01, 100, 0x3A, 1))!!
         assertEquals(7, m.packet); assertEquals(BtHome.PRESS, m.event); assertFalse(m.locked)

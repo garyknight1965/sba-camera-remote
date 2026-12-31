@@ -101,6 +101,7 @@ class MainActivity : Activity() {
         set.put(button("Start by itself when I ride off") { autoStart() })
         set.put(button("Handlebar button") { handlebar() })
         set.put(option("Test: read the X3's battery and status", "x3read", false))
+        set.put(option("Test: send the phone's GPS to the X3", "x3gps", false))
         set.put(button("Share camera log") { shareLog() })
         set.put(button("Check for updates") { Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show(); lookForUpdate(true) })
         set.put(button("Contact: Scottishbikerabroad@gmail.com") { contact() }.apply { textSize = 15f })

@@ -461,6 +461,8 @@ class RideService : Service(), LocationListener {
         gpsTime = true
         clockOffset = l.time - (System.currentTimeMillis() - age(l))
         if (logging) log(l)
+        // the X3 has no GPS of its own. Nothing vague, that would draw a wrong line in the video
+        if (!l.hasAccuracy() || l.accuracy < 50) h.post { cams.forEach { it.sendGps(l.time, l.latitude, l.longitude, l.speed.toDouble(), l.bearing.toDouble(), l.altitude) } }
     }
     override fun onProviderEnabled(p: String) {}
     override fun onProviderDisabled(p: String) { message = "Location is switched off on the phone" }
