@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.17/SBA-Cam-GPS-0.17.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.18/SBA-Cam-GPS-0.18.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.17).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.18).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.17.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.17/SBA-Cam-GPS-0.17.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.18.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.18/SBA-Cam-GPS-0.18.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -41,7 +41,7 @@ Close the web app, GoPro Quik, DJI Mimo and the Insta360 app first. Each camera 
 
 1. Tap **+ Add camera** and choose your camera. Once you have one, the button is under **Settings**. The first time with a GoPro, put it in pairing mode: **Preferences → Connections → Connect Device → GoPro Quik App**. With a DJI, switch on Wireless Connection and tap **Allow** on the camera.
 2. Before you ride, tap **Settings → Set camera clocks to GPS time** so the GoPro footage lines up in the edit. If the phone has no GPS fix yet, it uses the phone's own time. Or let the app do it: see [Clocks that set themselves](#clocks-that-set-themselves).
-3. Tap **Pre-ride check**. It says and shows each camera's battery, how much filming time is left on the card, which cameras aren't connected, and whether GPS is ready. The X3 doesn't report its battery or card, so check those yourself.
+3. Tap **Pre-ride check**. It says and shows each camera's battery, how much filming time is left on the card, which cameras aren't connected, and whether GPS is ready. It only gives the X3's battery and free card space when **Settings → Read the X3's battery and status** is on. Otherwise check those yourself.
 4. Tap **REC**. Every connected camera starts, and so does the GPS track. You can now lock the phone. Tap **GOOD BIT** to tag a moment in the GoPros and in the GPX. **REC**, **GOOD BIT** and **End ride** are also in the notification.
 5. When you're finished, stop the cameras and tap **End ride and save GPX**. Ending the ride doesn't stop the cameras.
 6. Tap **Close app**. Ending the ride already switches off GPS and lets go of the cameras, and they stay off when you open the app to share your ride. Tap **START** to connect again.
@@ -80,20 +80,20 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 - **Missed STOP:** a camera had lost its connection when you pressed **STOP**. The app sends STOP again once the camera is back. Not yet tried on real cameras.
 - The card is nearly full, a camera is running hot, or GPS is lost.
 - You're riding and nothing is recording, or you've been stopped for 10 minutes with a camera still recording.
-- **X3 battery:** a reminder after 45 minutes of filming, because the X3 doesn't report its battery. You can change the time.
+- **X3 battery:** the same battery warnings when **Read the X3's battery and status** is on. Otherwise a reminder after 45 minutes of filming. You can change the time.
 
 ### Clocks that set themselves
 
 Switch on **Settings → Set GoPro clocks by itself when they connect**. When a GoPro connects and the phone has GPS, the app checks the camera's clock and sets it to GPS time if it's half a second or more off. It's off until you switch it on. It never starts setting a clock while a camera is filming, but waits until they have all stopped. The X3 and DJI cameras can't have their clocks set from the app. Not yet tried on a real camera.
 
-### New in 0.16 and 0.17, still being tested
+### New in 0.16 to 0.18, still being tested
 
 These are under **Settings → New, still being tested**. Each has its own switch and is off until you switch it on.
 
 - **Switch the GoPros off when I end a ride.** A GoPro that is still recording stays on. Tapping **START** afterwards wakes them up again. The X3 and DJI cameras have to be switched off by hand.
 - **Beep button to find a GoPro.** Adds **Beep** to each connected GoPro under Settings. It beeps for 20 seconds, and not while it's recording.
 - **Wake button for the X3.** Adds **Wake** to the X3's card when it isn't connected. Waking by Bluetooth has to be switched on in the camera.
-- **Read the X3's battery and status.** Shows its battery, card space and whether it's filming, and writes the answers in the camera log. The app doesn't act on them yet. In 0.16 the X3's answers were cut off, so the numbers stayed empty. 0.17 asks the camera for bigger Bluetooth packets to fix that, which still has to be tried on a real X3.
+- **Read the X3's battery and status.** Shows its battery, card space and whether it's filming. The app uses the battery and card space for the pre-ride check and the battery warnings. Reading them works on a real X3. The spoken warnings haven't been tried on one yet.
 - **Send the phone's GPS to the X3.** While the X3 films, the app sends it your position once a second, so Insta360 Studio may be able to show your speed and route. Switch it on before you connect the X3. If it works, your video files also hold where you rode, including your home.
 
 The X3 functions use commands that Insta360 hasn't published. In a short test at home, a real X3 confirmed that it was filming and accepted the phone's GPS. Whether that GPS ends up in the video hasn't been checked. The GoPro functions and the Wake button haven't been tried on real cameras yet, so test them at home first.
@@ -113,7 +113,7 @@ These have been tested in an emulator and with simulated cameras, not yet with r
 |---|---|
 | GoPro HERO13 Black and HERO (4K) | Record/stop, battery, SD space, video time left, overheating warning, HiLight, clock check and set. Some readouts may be missing on the HERO |
 | GoPro HERO9–HERO12 | Should work the same way. Untested |
-| Insta360 X3 | Start/stop only. The X3 doesn't report back, so check its screen |
+| Insta360 X3 | Start/stop. Battery, card space and whether it's filming when you switch that on in Settings |
 | DJI Osmo Action 4 / 5 Pro / 6 and Osmo 360 | Record/stop, battery, SD space, recording time left, overheating warning. Untested on a real DJI camera |
 | GoPro HERO8 and older | Not supported |
 
