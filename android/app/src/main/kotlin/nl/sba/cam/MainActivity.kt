@@ -99,10 +99,13 @@ class MainActivity : Activity() {
         set.put(button("Spoken warnings") { warnings() })
         set.put(option("Start one camera, start them all", "together", true))
         set.put(button("Start by itself when I ride off") { autoStart() })
-        set.put(option("Switch the GoPros off when I end a ride", "switchOff", false))
         set.put(button("Handlebar button") { handlebar() })
-        set.put(option("Test: read the X3's battery and status", "x3read", false))
-        set.put(option("Test: send the phone's GPS to the X3", "x3gps", false))
+        set.put(text(17f, gold, true).apply { text = "New, still being tested" }, 18)
+        set.put(option("Switch the GoPros off when I end a ride", "switchOff", false))
+        set.put(option("Beep button to find a GoPro", "beep", false))
+        set.put(option("Wake button for the X3", "wake", false))
+        set.put(option("Read the X3's battery and status", "x3read", false))
+        set.put(option("Send the phone's GPS to the X3", "x3gps", false))
         set.put(button("Share camera log") { shareLog() })
         set.put(button("Check for updates") { Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show(); lookForUpdate(true) })
         set.put(button("Contact: Scottishbikerabroad@gmail.com") { contact() }.apply { textSize = 15f })
@@ -261,7 +264,19 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) need += POST_NOTIFICATIONS
         if (need.any { !RideService.allowed(this, it) }) requestPermissions(need.toTypedArray(), 1)
     }
-    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) { startRide() }
+    override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
+        if (c == 2) { val w = toWake; toWake = null
+            if (w != null && r.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) withService { it.wakeX3(w) }
+            else RideService.message = "Allow nearby devices for SBA Cam GPS in the phone's settings"
+            return }
+        startRide()
+    }
+    private var toWake: GoPro? = null
+    /** Broadcasting is a permission of its own, asked for the first time it's used. */
+    private fun wake(c: GoPro) {
+        if (Build.VERSION.SDK_INT >= 31 && !RideService.allowed(this, BLUETOOTH_ADVERTISE)) { toWake = c; requestPermissions(arrayOf(BLUETOOTH_ADVERTISE), 2) }
+        else withService { it.wakeX3(c) }
+    }
 
     private fun startRide(): Boolean {
         if (!RideService.allowed(this, ACCESS_FINE_LOCATION)) {
@@ -391,7 +406,7 @@ class MainActivity : Activity() {
         close.visibility = if (log) View.GONE else View.VISIBLE
         addFirst.visibility = if (s != null && cams.isEmpty() && !log) View.VISIBLE else View.GONE
         battery.visibility = if (log || getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
-        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.x3Says}${it.clock}${it.ready}${it.recording}${it.erasing}$log${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.x3Says}${it.beeping}${RideService.settings(this).getBoolean("wake", false)}${RideService.settings(this).getBoolean("beep", false)}${it.clock}${it.ready}${it.recording}${it.erasing}$log${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); setBox.removeAllViews()
             cams.forEach { box.put(camCard(it, s!!), 14); setBox.put(camSettings(it, s), 14) } }
     }
@@ -412,7 +427,7 @@ class MainActivity : Activity() {
         fun b(t: String, f: () -> Unit) = row.addView(button(t) { f() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         if (c.ready) { b(if (c.recording) "Stop" else "Record") { s.one(c) }; if (c.insta) b("New battery") { s.newBattery(c) } }
         else if (c.needsPairing) { b("Pair again") { s.pairAgain(c) } }
-        else { b("Reconnect") { s.reconnect(c) } }
+        else { b("Reconnect") { s.reconnect(c) }; if (c.insta && RideService.settings(this@MainActivity).getBoolean("wake", false)) b("Wake") { wake(c) } }
         put(row, 10)
     }
 
@@ -430,6 +445,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this@MainActivity).setTitle("Pair ${c.label} again?")
                 .setMessage("Put the camera in pairing mode first: Preferences > Connections > Connect Device > GoPro Quik App.")
                 .setPositiveButton("Pair again") { _, _ -> s.pairAgain(c) }.setNegativeButton("Cancel", null).show() }
+        if (c.ready && c.gopro && !c.recording && RideService.settings(this@MainActivity).getBoolean("beep", false)) m(if (c.beeping) "Stop beep" else "Beep") { s.beep(c) }
         put(more, 10)
         val last = LinearLayout(this@MainActivity)
         fun l(t: String, f: () -> Unit) = last.addView(button(t) { f() }.apply { textSize = 14f; minHeight = dp(44) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })

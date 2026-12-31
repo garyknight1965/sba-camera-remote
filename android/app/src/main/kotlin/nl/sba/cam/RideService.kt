@@ -195,6 +195,32 @@ class RideService : Service(), LocationListener {
         labels(this).edit().putString(c.device.address, c.label).apply()
     }
     fun pairAgain(c: GoPro) = h.post { c.pairAgain() }
+    fun beep(c: GoPro) = h.post { c.beep(!c.beeping) }
+
+    private var waking: AdvertiseCallback? = null
+    private val wakeEnd = Runnable { stopWaking() }
+    /** Broadcasts what Insta360's remote sends to switch the X3 on. The app is already listening for it, so then it connects by itself. */
+    fun wakeX3(c: GoPro) = h.post {
+        stopWaking()
+        val code = Insta.wakeCode(c.name) ?: return@post run { message = "${c.label} can't be woken: its Bluetooth name has no code" }
+        val a = getSystemService(BluetoothManager::class.java)?.adapter?.takeIf { it.isEnabled }?.bluetoothLeAdvertiser
+            ?: return@post run { message = "This phone can't send the wake signal, or Bluetooth is off" }
+        val cb = object : AdvertiseCallback() {
+            override fun onStartFailure(e: Int) { message = "The wake signal could not be sent ($e)"; trace("${c.label}: wake signal failed ($e)") }
+        }
+        try {
+            a.startAdvertising(AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH).setConnectable(true).build(),
+                AdvertiseData.Builder().addManufacturerData(0x4C, Insta.wakeSignal(code)).build(), cb)
+            waking = cb; h.postDelayed(wakeEnd, 20_000)
+            message = "Waking ${c.label}. This can take 20 seconds"; trace("${c.label}: wake signal sent")
+        } catch (e: SecurityException) { message = "Allow nearby devices for SBA Cam GPS in the phone's settings" }
+    }
+    private fun stopWaking() {
+        h.removeCallbacks(wakeEnd)
+        val cb = waking ?: return; waking = null
+        try { getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(cb) } catch (_: Exception) {}
+    }
 
     /** Small diary of what each camera connection did, to find out why one dropped or lost its pairing. */
     private fun trace(text: String) {
@@ -530,7 +556,7 @@ class RideService : Service(), LocationListener {
         try { getSystemService(LocationManager::class.java).removeUpdates(this) } catch (_: Exception) {}
         try { unregisterReceiver(bondWatch) } catch (_: Exception) {}
         h.removeCallbacks(tick)
-        h.post { deaf(); speaker?.close(); cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
+        h.post { deaf(); stopWaking(); speaker?.close(); cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
         wake?.let { if (it.isHeld) it.release() }
         getSystemService(NotificationManager::class.java).cancel(1)
         super.onDestroy()

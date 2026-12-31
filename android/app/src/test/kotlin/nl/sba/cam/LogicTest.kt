@@ -329,6 +329,11 @@ class LogicTest {
         val lost = Insta.Reader(); assertEquals(0, lost.add(hex("ffffffff0102")).size); assertEquals(1, lost.add(msg(200, 2, "")).size)
     }
 
+    @Test fun wakingTheX3() {
+        assertEquals("ABC123", Insta.wakeCode("X3 ABC123")); assertNull(Insta.wakeCode("X3 AB")); assertNull(Insta.wakeCode("Insta360"))
+        assertArrayEquals(hex("0215094f5242495409ff0f0041424331323300000000e401"), Insta.wakeSignal("ABC123"))
+    }
+
     @Test fun gpsForTheX3() {
         val f = Insta.gps(60_001, 1_798_748_400_250, 51.98, -5.91, 22.5, 270.0, 41.0)
         assertEquals(71, f.size); assertArrayEquals(b(71, 0, 0, 0, 4, 0, 0, 53, 0, 2, 0x61, 0xEA, 0, 0x80, 0, 0, 0x0A, 53), f.copyOf(18))

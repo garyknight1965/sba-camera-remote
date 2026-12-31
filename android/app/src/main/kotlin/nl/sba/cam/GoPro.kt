@@ -341,6 +341,7 @@ class GoPro(
         trace("$label: ready")
         say("Ready", "$label: connected")
         if (insta) h.postDelayed(x3Poll, 2000)
+        if (beeping) beep(false)   // the connection was lost before it was told to stop
     }
 
     private fun gotStatus(s: Map<Int, Long>) {
@@ -350,6 +351,7 @@ class GoPro(
             val now = it == 1L
             if (now != recording) {
                 recording = now
+                if (now && beeping) beep(false)   // not in the video
                 event = "$label: recording ${if (now) "started" else "stopped"}"
                 if (now) recSince = SystemClock.elapsedRealtime() - (status[Status.DURATION] ?: 0) * 1000
             }
@@ -546,6 +548,7 @@ class GoPro(
 
     fun shutter(on: Boolean) {
         if (!ready || erasing) return
+        if (on && beeping) beep(false)
         if (insta) {
             write(INSTA_W, Insta.shutter(on))
             enqueue {   // only reached when the camera took the command
@@ -559,6 +562,18 @@ class GoPro(
     }
     /** The X3 was away and can't say whether it is still filming: count it as stopped, so one tap starts it. */
     fun countAsStopped() { if (insta) recording = false }
+    // ---- find a lost GoPro
+    @Volatile var beeping = false; private set
+    private val beepEnd = Runnable { beep(false) }
+    fun beep(on: Boolean) {
+        h.removeCallbacks(beepEnd)
+        if (!ready || !gopro || on && recording) return
+        beeping = on
+        write(CMD, byteArrayOf(0x16, 0x01, if (on) 1 else 0))
+        if (on) h.postDelayed(beepEnd, 20_000)
+        changed(this, null)
+    }
+
     /** Switches a GoPro off, never one that is filming. It mustn't be connected to again: that would wake it up. */
     fun switchOff(): Boolean {
         if (!ready || !gopro || recording || erasing) return false

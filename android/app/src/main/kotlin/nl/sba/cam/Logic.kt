@@ -52,6 +52,12 @@ object Insta {
     fun ask(code: Int, seq: Int, body: ByteArray = ByteArray(0)) = byteArrayOf((16 + body.size).toByte(), 0, 0, 0, 0x04, 0, 0, code.toByte(), (code shr 8).toByte(),
         0x02, seq.toByte(), (seq shr 8).toByte(), 0, 0x80.toByte(), 0, 0) + body
 
+    /** The six characters that end its Bluetooth name: "X3 ABC123". */
+    fun wakeCode(name: String) = Regex("X3 ([A-Za-z0-9]{6})").matchEntire(name.trim())?.groupValues?.get(1)
+    /** What Insta360's own remote broadcasts to switch this camera on. Goes with Apple's company number, 0x4C. */
+    fun wakeSignal(code: String) = byteArrayOf(0x02, 0x15, 0x09) + "ORBIT".toByteArray() + byteArrayOf(0x09, 0xFF.toByte(), 0x0F, 0) +
+        code.toByteArray() + byteArrayOf(0, 0, 0, 0, 0xE4.toByte(), 0x01)
+
     /** One GPS position for the X3's video: time, latitude, longitude, speed in m/s, direction and height. */
     fun gps(seq: Int, ms: Long, lat: Double, lon: Double, speed: Double, course: Double, height: Double): ByteArray {
         val p = java.nio.ByteBuffer.allocate(53).order(java.nio.ByteOrder.LITTLE_ENDIAN)
