@@ -1,10 +1,14 @@
+## New in 0.18
+
+- The warning "The X3 doesn't report back" is gone from the X3's card while the camera reports its battery and status. It comes back when **Read the X3's battery and status** is off, or when the X3 stops answering.
+
 ## New in 0.17
 
 - **Read the X3's battery and status** should now work. The X3 did answer in 0.16, but every answer was cut off after 20 bytes. The app now asks for bigger Bluetooth packets, also when you switch the option on while the X3 is already connected.
 - **Send the phone's GPS to the X3** now uses the same bigger packets.
 - The camera log no longer repeats the same connection line every few seconds.
 
-This still has to be tried on a real X3.
+Reading the battery, card and status works on a real X3 (31 December 2026).
 
 ## New in 0.16
 

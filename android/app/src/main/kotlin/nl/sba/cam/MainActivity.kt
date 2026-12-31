@@ -406,7 +406,7 @@ class MainActivity : Activity() {
         close.visibility = if (log) View.GONE else View.VISIBLE
         addFirst.visibility = if (s != null && cams.isEmpty() && !log) View.VISIBLE else View.GONE
         battery.visibility = if (log || getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE else View.VISIBLE
-        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.x3Says}${it.beeping}${RideService.settings(this).getBoolean("wake", false)}${RideService.settings(this).getBoolean("beep", false)}${it.clock}${it.ready}${it.recording}${it.erasing}$log${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
+        val sig = cams.joinToString("|") { "${it.device.address}${s?.stopOwed(it)}${it.label}${it.needsPairing}${if (it.insta) s?.usedMinutes(it) else 0}${RideService.settings(this).getInt("x3limit", 45)}${it.state}${it.x3Says}${it.x3Reports}${it.beeping}${RideService.settings(this).getBoolean("wake", false)}${RideService.settings(this).getBoolean("beep", false)}${it.clock}${it.ready}${it.recording}${it.erasing}$log${it.status[Status.BATTERY]}${it.status[Status.SPACE_KB]}${it.status[Status.HOT]}${(it.status[Status.VIDEO_LEFT] ?: 0) / 60}" }
         if (sig != shown) { shown = sig; box.removeAllViews(); setBox.removeAllViews()
             cams.forEach { box.put(camCard(it, s!!), 14); setBox.put(camSettings(it, s), 14) } }
     }
@@ -415,7 +415,7 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL; background = shape(card, line, 16); setPadding(dp(14), dp(12), dp(14), dp(14))
         put(text(20f, ink, true).apply { text = c.label }, 0)
         put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta) "Start sent" else "Recording") else if (c.recording) (if (s.stopOwed(c)) "Missed the stop, may still be recording · " else "Was recording · ") + c.state else c.state }, 2)
-        if (c.ready && c.insta) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen. Filmed ${s.usedMinutes(c)} min on this battery" }, 4)
+        if (c.ready && c.insta && !c.x3Reports) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen. Filmed ${s.usedMinutes(c)} min on this battery" }, 4)
         if (c.ready && c.x3Says.isNotEmpty()) put(text(16f, ink).apply { text = c.x3Says }, 4)
         if (c.ready && !c.insta) {
             val b = c.status[Status.BATTERY]; val g = c.status[Status.SPACE_KB]; val v = c.status[Status.VIDEO_LEFT]

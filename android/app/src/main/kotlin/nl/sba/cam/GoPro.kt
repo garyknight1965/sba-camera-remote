@@ -364,6 +364,8 @@ class GoPro(
 
     // ---- X3 test: ask what it's doing and write that in the camera log. The app doesn't act on it yet
     @Volatile var x3Says = ""; private set
+    /** It gives its battery and what it's doing, so there's no need to look at its screen. */
+    val x3Reports get() = x3Reading && x3Battery != null && x3State != null && x3Missed < 4
     private val x3Reading get() = RideService.settings(ctx).getBoolean("x3read", false)
     private var x3Reader = Insta.Reader()
     private var x3Roomy = false
@@ -375,13 +377,13 @@ class GoPro(
     }
     private var x3Seq = 1   // 1 is for start and stop
     private var x3Waiting = 0
-    private var x3Missed = 0
+    @Volatile private var x3Missed = 0
     private var x3Asked = 0
     private var x3Lines = 0
     private var x3Options = 0
-    private var x3Battery: Int? = null
+    @Volatile private var x3Battery: Int? = null
     private var x3Free: Long? = null
-    private var x3State: Int? = null
+    @Volatile private var x3State: Int? = null
     private fun x3Ask(code: Int, body: ByteArray = ByteArray(0)): Int {
         x3Seq = if (x3Seq >= 60_000) 2 else x3Seq + 1
         write(INSTA_W, Insta.ask(code, x3Seq, body)); return x3Seq
@@ -447,7 +449,7 @@ class GoPro(
             m.seq == 1 && m.code < 0x2000 -> x3Log("answer to start or stop: ${m.code} [$raw]")
             else -> x3Log("message ${"0x%04x".format(m.code)} (${m.seq}) [$raw]")
         }
-        val text = "Test, the X3 says: battery ${x3Battery?.let { "$it%" } ?: "–"} · SD ${x3Free?.let { "%.0f GB".format(it / 1e9) } ?: "–"} · ${x3State?.let { if (Insta.filming(it)) "filming" else "not filming" } ?: "–"}"
+        val text = "Battery ${x3Battery?.let { "$it%" } ?: "–"} · SD ${x3Free?.let { "%.0f GB".format(it / 1e9) } ?: "–"} · ${x3State?.let { if (Insta.filming(it)) "filming" else "not filming" } ?: "–"}"
         if (text != x3Says) { x3Says = text; changed(this, null) }
     }
 
