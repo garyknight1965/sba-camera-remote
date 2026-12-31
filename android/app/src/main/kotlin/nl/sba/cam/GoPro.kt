@@ -227,11 +227,12 @@ class GoPro(
     }
 
     private fun close() {
-        listOf(opTimeout, discoverTimeout, keepAlive, noReply, djiSilent, djiNoAnswer).forEach { h.removeCallbacks(it) }
+        listOf(opTimeout, discoverTimeout, keepAlive, noReply, djiSilent, djiNoAnswer, x3Poll).forEach { h.removeCallbacks(it) }
         ready = false; busy = false; discovering = false
         stopScan()
         reply = null; clockBusy = false; clock = ""; clockTries = 0; clockOff = false
         if (erasing) eraseDone("Lost connection to $label while erasing. Check its SD card on the camera")
+        x3Reader = Insta.Reader(); x3Waiting = 0; x3Missed = 0; x3Asked = 0; x3Lines = 0; x3Battery = null; x3Free = null; x3State = null; x3Says = ""
         queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
@@ -316,7 +317,8 @@ class GoPro(
     }
 
     private fun incoming(g: BluetoothGatt, id: UUID, v: ByteArray) {
-        if (g !== gatt || insta) return
+        if (g !== gatt) return
+        if (insta) { if (x3Reading) x3Reader.add(v).forEach { x3Got(it) }; return }
         if (dji) { reader.add(v).forEach { if (g === gatt) djiGot(it) }; return }
         val p = asm.getOrPut(id) { Assembler() }.add(v) ?: return
         if (id == QUERY_R) {
@@ -335,6 +337,7 @@ class GoPro(
         ready = true; discovering = false; needsPairing = false; refusals = 0
         trace("$label: ready")
         say("Ready", "$label: connected")
+        if (insta) h.postDelayed(x3Poll, 2000)
     }
 
     private fun gotStatus(s: Map<Int, Long>) {
@@ -349,6 +352,61 @@ class GoPro(
             }
         }
         changed(this, event)
+    }
+
+    // ---- X3 test: ask what it's doing and write that in the camera log. The app doesn't act on it yet
+    @Volatile var x3Says = ""; private set
+    private val x3Reading get() = RideService.settings(ctx).getBoolean("x3read", false)
+    private var x3Reader = Insta.Reader()
+    private var x3Seq = 1   // 1 is for start and stop
+    private var x3Waiting = 0
+    private var x3Missed = 0
+    private var x3Asked = 0
+    private var x3Lines = 0
+    private var x3Options = 0
+    private var x3Battery: Int? = null
+    private var x3Free: Long? = null
+    private var x3State: Int? = null
+    private fun x3Ask(code: Int, body: ByteArray = ByteArray(0)): Int {
+        x3Seq = if (x3Seq >= 60_000) 2 else x3Seq + 1
+        write(INSTA_W, Insta.ask(code, x3Seq, body)); return x3Seq
+    }
+    private val x3Poll = object : Runnable {
+        override fun run() {
+            if (!ready) return
+            h.postDelayed(this, 5000)
+            if (!x3Reading) { if (x3Says.isNotEmpty()) { x3Says = ""; changed(this@GoPro, null) }; return }
+            if (x3Missed >= 4) return            // it doesn't answer: leave it alone until it connects again
+            if (x3Waiting != 0) {
+                x3Missed++
+                x3Log("no answer ($x3Missed)")
+                if (x3Missed == 1) { x3Log("sending the greeting"); write(INSTA_W, Insta.HELLO) }
+                if (x3Missed >= 4) { x3Waiting = 0; x3Says = "The X3 doesn't answer questions"; changed(this@GoPro, null); return }
+            }
+            if (x3Asked++ % 12 == 0) x3Options = x3Ask(Insta.OPTIONS, Insta.BATTERY_AND_CARD)
+            x3Waiting = x3Ask(Insta.STATUS)
+        }
+    }
+    private fun x3Log(text: String) { if (x3Lines++ < 300) trace("$label says: $text") }
+    private fun x3Got(m: Insta.Msg) {
+        val raw = m.body.take(48).joinToString("") { "%02x".format(it) }
+        if (m.seq == x3Waiting && m.code < 0x2000) { x3Waiting = 0; x3Missed = 0 }
+        val status = m.code == 200 && m.seq == x3Seq || m.code == 0x2010
+        when {
+            m.code == 0x2003 -> { Insta.batteryNews(m.body)?.let { x3Battery = it }; x3Log("battery changed: $x3Battery% [$raw]") }
+            m.code == 200 && m.seq == x3Options -> {
+                val (b, free) = Insta.batteryAndCard(m.body)
+                if (b != x3Battery || x3Free == null) x3Log("battery $b%, free ${free?.let { it / 1_000_000_000 }} GB [$raw]")
+                x3Battery = b ?: x3Battery; x3Free = free ?: x3Free
+            }
+            status -> { val s = Insta.state(m.body)
+                if (s != x3State || s == null) x3Log("state $s, ${if (s != null && Insta.filming(s)) "filming" else "not filming"}, app thinks ${if (recording) "filming" else "not filming"} [$raw]")
+                x3State = s }
+            m.seq == 1 && m.code < 0x2000 -> x3Log("answer to start or stop: ${m.code} [$raw]")
+            else -> x3Log("message ${"0x%04x".format(m.code)} (${m.seq}) [$raw]")
+        }
+        val text = "Test, the X3 says: battery ${x3Battery?.let { "$it%" } ?: "–"} · SD ${x3Free?.let { "%.0f GB".format(it / 1e9) } ?: "–"} · ${x3State?.let { if (Insta.filming(it)) "filming" else "not filming" } ?: "–"}"
+        if (text != x3Says) { x3Says = text; changed(this, null) }
     }
 
     // ---- DJI: we say hello, the camera answers and then asks us, and we agree. The first time, Gary taps Allow on the camera

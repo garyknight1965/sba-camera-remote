@@ -40,6 +40,80 @@ class Assembler {
 object Insta {
     fun isName(n: String) = n.startsWith("X3") || n.startsWith("Insta360")
     fun shutter(on: Boolean) = byteArrayOf(0x10, 0, 0, 0, 0x04, 0, 0, if (on) 4 else 5, 0, 0x02, 0x01, 0, 0, 0x80.toByte(), 0, 0)
+
+    // ---- reading what the X3 says. Only questions, nothing here changes anything on the camera
+    const val STATUS = 15
+    const val OPTIONS = 8
+    /** Asks for the battery (11) and the card (20). Just fits in one Bluetooth packet. */
+    val BATTERY_AND_CARD = byteArrayOf(0x08, 11, 0x08, 20)
+    /** The greeting other apps send first. Only needed when the camera doesn't answer without it. */
+    val HELLO = byteArrayOf(17, 0, 0, 0, 6, 0, 0) + "syNceNdinS".toByteArray()
+
+    fun ask(code: Int, seq: Int, body: ByteArray = ByteArray(0)) = byteArrayOf((16 + body.size).toByte(), 0, 0, 0, 0x04, 0, 0, code.toByte(), (code shr 8).toByte(),
+        0x02, seq.toByte(), (seq shr 8).toByte(), 0, 0x80.toByte(), 0, 0) + body
+
+    /** code is 200 for a good answer, or 0x2000 and up for something the camera tells by itself. */
+    class Msg(val code: Int, val seq: Int, val body: ByteArray)
+
+    /** Bluetooth delivers in pieces: the first four bytes of a message are its whole length. */
+    class Reader {
+        private var buf = ByteArray(0)
+        fun add(v: ByteArray): List<Msg> {
+            buf += v
+            val out = ArrayList<Msg>()
+            while (buf.size >= 4) {
+                val n = num(buf, 0, 4)
+                if (n < 7 || n > 4096) { buf = ByteArray(0); break }   // lost a piece: start again
+                if (buf.size < n) break
+                if (n >= 16 && buf[4].toInt() == 4) out += Msg(num(buf, 7, 2).toInt(), num(buf, 10, 3).toInt(), buf.copyOfRange(16, n.toInt()))
+                buf = buf.copyOfRange(n.toInt(), buf.size)
+            }
+            return out
+        }
+    }
+    private fun num(b: ByteArray, at: Int, n: Int): Long { var v = 0L; for (i in n - 1 downTo 0) v = (v shl 8) or (b[at + i].toLong() and 0xFF); return v }
+
+    /** Field number to value: a Long, or a ByteArray for a part with fields of its own. Null when it isn't readable. */
+    fun fields(b: ByteArray): Map<Int, Any>? {
+        var i = 0
+        fun varint(): Long? { var v = 0L; var s = 0
+            while (i < b.size && s < 64) { val x = b[i++].toLong(); v = v or ((x and 0x7F) shl s); if (x and 0x80 == 0L) return v; s += 7 }
+            return null }
+        val out = HashMap<Int, Any>()
+        while (i < b.size) {
+            val key = varint() ?: return null; val id = (key shr 3).toInt()
+            when ((key and 7).toInt()) {
+                0 -> out[id] = varint() ?: return null
+                1 -> { if (i + 8 > b.size) return null; i += 8 }
+                2 -> { val n = varint() ?: return null; if (n < 0 || n > b.size - i) return null; out[id] = b.copyOfRange(i, i + n.toInt()); i += n.toInt() }
+                5 -> { if (i + 4 > b.size) return null; i += 4 }
+                else -> return null
+            }
+        }
+        return out
+    }
+
+    /** What it is doing: 0 is nothing. In an answer it is wrapped in field 1, in a message of its own it isn't. */
+    fun state(body: ByteArray): Int? {
+        val f = fields(body) ?: return null
+        val inner = (f[1] as? ByteArray)?.let { fields(it) ?: return null } ?: f
+        return ((inner[1] as? Long) ?: 0L).toInt()
+    }
+    private val FILMING = setOf(1, 2, 3, 7, 9, 12, 13, 17, 18, 19, 20, 21, 22, 23, 24)
+    fun filming(state: Int) = state in FILMING
+
+    private fun battery(b: Any?): Int? {
+        val f = (b as? ByteArray)?.let { fields(it) } ?: return null
+        val full = (f[3] as? Long)?.takeIf { it > 0 } ?: 100L
+        return ((f[2] as? Long ?: return null) * 100 / full).toInt().takeIf { it in 0..100 }
+    }
+    /** Battery in percent and free card space in bytes, from the answer to BATTERY_AND_CARD. */
+    fun batteryAndCard(body: ByteArray): Pair<Int?, Long?> {
+        val o = (fields(body)?.get(2) as? ByteArray)?.let { fields(it) } ?: return null to null
+        return battery(o[11]) to ((o[20] as? ByteArray)?.let { fields(it) }?.get(2) as? Long)
+    }
+    /** Battery from the message the camera sends when it changes. */
+    fun batteryNews(body: ByteArray) = battery(fields(body)?.get(1))
 }
 
 object Status {

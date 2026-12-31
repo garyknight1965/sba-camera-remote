@@ -310,6 +310,25 @@ class LogicTest {
         assertEquals(listOf(30 to "X3 is connected again. Check that it is recording"), run(short, 30, 200) { listOf(g(), x(false)) })
     }
 
+    @Test fun readingTheX3() {
+        assertArrayEquals(b(0x10, 0, 0, 0, 4, 0, 0, 15, 0, 2, 7, 0, 0, 0x80, 0, 0), Insta.ask(Insta.STATUS, 7))
+        val q = Insta.ask(Insta.OPTIONS, 300, Insta.BATTERY_AND_CARD)
+        assertEquals(20, q.size); assertEquals(20, q[0].toInt()); assertEquals(0x2C.toByte(), q[10]); assertEquals(1.toByte(), q[11]); assertEquals(17, Insta.HELLO.size)
+        fun msg(code: Int, seq: Int, body: String) = hex("%02x000000040000%02x%02x02%02x%02x00000000".format(16 + body.length / 2, code and 255, code shr 8, seq and 255, seq shr 8) + body)
+        // an answer with battery 82% and 64 GB free, cut up the way Bluetooth does, with the next message stuck to it
+        val card = "0800" + "108080cab5ee01" ; val options = "5a0608001052" + "1864" + "a201" + "%02x".format(card.length / 2) + card
+        val all = msg(200, 5, "080b0814" + "12" + "%02x".format(options.length / 2) + options) + msg(0x2010, 9, "08011000")
+        val r = Insta.Reader(); val got = all.toList().chunked(20).flatMap { r.add(it.toByteArray()) }
+        assertEquals(listOf(200, 0x2010), got.map { it.code }); assertEquals(listOf(5, 9), got.map { it.seq })
+        assertEquals(82 to 64_000_000_000L, Insta.batteryAndCard(got[0].body))
+        assertEquals(1, Insta.state(got[1].body)); assertTrue(Insta.filming(1))
+        assertEquals(0, Insta.state(ByteArray(0))); assertFalse(Insta.filming(0))
+        assertEquals(1, Insta.state(hex("0a0408011005"))); assertEquals(0, Insta.state(hex("0a00")))   // wrapped, as in an answer
+        assertEquals(50, Insta.batteryNews(hex("0a0410321864"))); assertNull(Insta.batteryNews(hex("0a")))
+        assertNull(Insta.fields(hex("12ff01"))); assertEquals(null to null, Insta.batteryAndCard(hex("0801")))
+        val lost = Insta.Reader(); assertEquals(0, lost.add(hex("ffffffff0102")).size); assertEquals(1, lost.add(msg(200, 2, "")).size)
+    }
+
     @Test fun handlebarButton() {
         val m = BtHome.parse(b(0x44, 0x00, 7, 0x01, 100, 0x3A, 1))!!
         assertEquals(7, m.packet); assertEquals(BtHome.PRESS, m.event); assertFalse(m.locked)

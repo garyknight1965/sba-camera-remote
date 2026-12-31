@@ -14,10 +14,10 @@ tap() { # colour, name: finds the button by its colour on a screenshot
   echo "tap $2 at $XY"; adb shell input tap $XY
 }
 # a new version must install over an old one: fails if the signing key ever changes
-curl -fsSL -o old.apk https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.14/SBA-Cam-GPS-0.14.apk
+curl -fsSL -o old.apk https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.15/SBA-Cam-GPS-0.15.apk
 adb install -g old.apk
 adb install -r -g app.apk
-echo "update over 0.14 works: $(adb shell dumpsys package $P | grep versionName)"
+echo "update over 0.15 works: $(adb shell dumpsys package $P | grep versionName)"
 adb emu geo fix 5.9100 51.9800
 adb shell am start -W -n $P/.MainActivity
 sleep 6; adb emu geo fix 5.9101 51.9800; sleep 3
