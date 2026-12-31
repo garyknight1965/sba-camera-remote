@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.13/SBA-Cam-GPS-0.13.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.14/SBA-Cam-GPS-0.14.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.13).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.14).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.13.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.13/SBA-Cam-GPS-0.13.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.14.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.14/SBA-Cam-GPS-0.14.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -82,7 +82,7 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 - You're riding and nothing is recording, or you've been stopped for 10 minutes with a camera still recording.
 - **X3 battery:** a reminder after 45 minutes of filming, because the X3 doesn't report its battery. You can change the time.
 
-### Coming in 0.14 (being tested, not in the download yet)
+### New in 0.14
 
 - **Start one camera and they all start.** Press record on a GoPro, or tap **Record** on any camera in the app, and the other connected cameras start too. The X3 follows, but its own button can't set the others off, because it doesn't tell the app what it's doing. It only starts cameras: when one stops, the others keep filming. You can switch it off in **Settings**.
 - **A GoPro that connects while the others are filming starts by itself**, for example after a battery change. One that you stopped in the app stays off.
