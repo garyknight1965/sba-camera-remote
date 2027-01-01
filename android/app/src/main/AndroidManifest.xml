@@ -21,6 +21,7 @@
     </queries>
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@drawable/ic_app"
         android:label="SBA Cam GPS"
         android:theme="@style/AppTheme">

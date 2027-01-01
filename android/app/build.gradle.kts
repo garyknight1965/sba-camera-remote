@@ -4,11 +4,11 @@ plugins {
 }
 android {
     namespace = "nl.sba.cam"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "nl.sba.cam"
         minSdk = 29
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 19
         versionName = "0.19"
     }
@@ -17,6 +17,11 @@ android {
     val key = System.getenv("SBA_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
     if (key != null) signingConfigs.getByName("debug") {
         storeFile = key; storePassword = System.getenv("SBA_KEYPASS"); keyAlias = "sba"; keyPassword = System.getenv("SBA_KEYPASS")
+    }
+    // debug = the APK on GitHub, release = the bundle for Google Play: no updater and no internet permission
+    buildTypes {
+        debug { buildConfigField("boolean", "STORE", "false") }
+        release { buildConfigField("boolean", "STORE", "true"); signingConfig = signingConfigs.getByName("debug") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

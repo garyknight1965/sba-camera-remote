@@ -1,10 +1,10 @@
 name: Android app
 on:
   push:
-    branches: [android-app, android-dev]   # android-dev is built and tested, but never released
+    branches: [android-app, android-dev, play-store]   # only android-app is released; play-store also makes the bundle for Google Play
 permissions:
   contents: write
-concurrency: android-app
+concurrency: android-${{ github.ref_name }}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: 8.9 }
+        with: { gradle-version: 8.11.1 }
       # The signing key lives in a draft release, which only people with write access to this repo can see.
       # It is made once. If it can't be read the build stops, because a new key would block updates again.
       - name: Signing key
@@ -41,6 +41,16 @@ jobs:
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk app.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: app.apk }
+      - if: github.ref_name == 'play-store'
+        run: |
+          gradle -p android bundleRelease --console=plain
+          M=$(find android/app/build/intermediates/merged_manifests/release -name AndroidManifest.xml | head -1)
+          grep uses-permission "$M"
+          if grep -q 'android.permission.INTERNET' "$M"; then echo "the store version must not use the internet"; exit 1; fi
+          jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab | grep "jar verified"
+      - if: github.ref_name == 'play-store'
+        uses: actions/upload-artifact@v4
+        with: { name: google-play-bundle, path: android/app/build/outputs/bundle/release/app-release.aab }
   screen-off-test:
     needs: build
     runs-on: ubuntu-latest
@@ -54,7 +64,7 @@ jobs:
       - run: pip install pillow
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ github.ref_name == 'play-store' && 36 || 34 }}
           arch: x86_64
           target: google_apis
           profile: pixel_6

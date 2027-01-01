@@ -107,13 +107,14 @@ class MainActivity : Activity() {
         set.put(option("Read the X3's battery and status", "x3read", false))
         set.put(option("Send the phone's GPS to the X3", "x3gps", false))
         set.put(button("Share camera log") { shareLog() })
-        set.put(button("Check for updates") { Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show(); lookForUpdate(true) })
+        if (!BuildConfig.STORE) set.put(button("Check for updates") { Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show(); lookForUpdate(true) })
+        set.put(button("Privacy policy") { privacy() })
         set.put(button("Contact: Scottishbikerabroad@gmail.com") { contact() }.apply { textSize = 15f })
         set.put(text(14f, mute).apply {
             text = "GPS records from the first REC until you end the ride. You can lock the phone: REC and End ride are also in the notification. " +
-                "Without cameras, REC only records GPS. Close the web version and other camera apps first. The X3 can only be started and stopped. GOOD BIT tags the moment in the GoPros and on the GPX.\n\nTest version ${BuildConfig.VERSION_NAME}" }, 20)
+                "Without cameras, REC only records GPS. Close the web version and other camera apps first. The X3 can only be started and stopped. GOOD BIT tags the moment in the GoPros and on the GPX.\n\n${if (BuildConfig.STORE) "Version" else "Test version"} ${BuildConfig.VERSION_NAME}" }, 20)
         askPermissions()
-        lookForUpdate()
+        if (!BuildConfig.STORE) lookForUpdate()
     }
 
     // ---- new version? Asks GitHub when the app opens; without a connection nothing happens
@@ -247,6 +248,10 @@ class MainActivity : Activity() {
         d.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
         copied.setOnCheckedChangeListener { _, on -> d.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = on }
     }
+    private fun privacy() {
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://garyknight1965.github.io/sba-camera-remote/privacy.html"))) }
+        catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "No browser found on this phone", Toast.LENGTH_LONG).show() }
+    }
     private fun contact() {
         try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:Scottishbikerabroad@gmail.com?subject=" + Uri.encode("SBA Cam GPS ${BuildConfig.VERSION_NAME}")))) }
         catch (_: android.content.ActivityNotFoundException) { Toast.makeText(this, "No email app found on this phone", Toast.LENGTH_LONG).show() }
@@ -262,7 +267,16 @@ class MainActivity : Activity() {
         val need = mutableListOf(ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION)
         if (Build.VERSION.SDK_INT >= 31) need += listOf(BLUETOOTH_SCAN, BLUETOOTH_CONNECT)
         if (Build.VERSION.SDK_INT >= 33) need += POST_NOTIFICATIONS
-        if (need.any { !RideService.allowed(this, it) }) requestPermissions(need.toTypedArray(), 1)
+        if (need.all { RideService.allowed(this, it) }) return
+        if (RideService.allowed(this, ACCESS_FINE_LOCATION)) return requestPermissions(need.toTypedArray(), 1)
+        // Google Play wants this said before Android asks for location
+        AlertDialog.Builder(this).setTitle("Your location")
+            .setMessage("SBA Cam GPS collects location data to record your ride as a GPX track and to start the cameras when you ride off, if you switch that on. " +
+                "It does this even when the app is in the background or the screen is off, until you end the ride or close the app.\n\n" +
+                "Your rides stay on this phone unless you share them, or choose to send GPS to your Insta360 X3.")
+            .setPositiveButton("Continue") { _, _ -> requestPermissions(need.toTypedArray(), 1) }
+            .setNeutralButton("Privacy policy") { _, _ -> privacy() }
+            .setNegativeButton("Not now", null).show()
     }
     override fun onRequestPermissionsResult(c: Int, p: Array<out String>, r: IntArray) {
         if (c == 2) { val w = toWake; toWake = null
