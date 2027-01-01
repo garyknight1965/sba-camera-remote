@@ -134,7 +134,24 @@ class RideService : Service(), LocationListener {
     }
 
     private val tick = object : Runnable {
-        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); follow(); warn(); byItself(); keepButton(); guard(); h.postDelayed(this, 5000) }
+        override fun run() { if (idle()) return; note(); checkClocks(); countX3(); follow(); warn(); byItself(); keepButton(); keepGps(); guard(); h.postDelayed(this, 5000) }
+    }
+
+    private var gpsAskedAt = 0L
+    private var gpsQuiet = false
+    private fun askGps() {
+        gpsAskedAt = SystemClock.elapsedRealtime()
+        try {
+            getSystemService(LocationManager::class.java)
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, thread.looper)
+        } catch (e: Exception) { message = "GPS isn't available: ${e.message}" }
+    }
+    /** Android can drop the request without a word, just after an update for one. Asking again replaces it, so a search for satellites goes on. */
+    private fun keepGps() {
+        if ((fix?.let { age(it) } ?: Long.MAX_VALUE) < 20_000) { gpsQuiet = false; return }
+        if (SystemClock.elapsedRealtime() - gpsAskedAt < 20_000) return
+        if (!gpsQuiet) trace("No GPS for 20 seconds, asking for it again")
+        gpsQuiet = true; askGps()
     }
 
     /** Nothing is running and nobody is looking: let go of GPS and the cameras. Never during a ride. */
@@ -161,10 +178,7 @@ class RideService : Service(), LocationListener {
         me = this; born = SystemClock.elapsedRealtime()
         wake = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sbacam:ride").apply { acquire() }
-        try {
-            getSystemService(LocationManager::class.java)
-                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, thread.looper)
-        } catch (e: Exception) { message = "GPS isn't available: ${e.message}" }
+        askGps()
         val f = IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(bondWatch, f, null, h, RECEIVER_EXPORTED)
         else registerReceiver(bondWatch, f, null, h)
