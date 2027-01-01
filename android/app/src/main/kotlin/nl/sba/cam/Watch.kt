@@ -2,7 +2,10 @@ package nl.sba.cam
 
 /** What the warnings need to know about one camera. The battery is null for an X3 that doesn't report. */
 class Cam(val id: String, val name: String, val insta: Boolean, val ready: Boolean, val recording: Boolean,
-    val battery: Long? = null, val secondsLeft: Long? = null, val hot: Boolean = false, val usedMs: Long = 0, val freeGb: Long? = null)
+    val battery: Long? = null, val secondsLeft: Long? = null, val hot: Boolean = false, val usedMs: Long = 0, val freeGb: Long? = null) {
+    /** Takes start and stop, but doesn't say what it is doing. */
+    val mute get() = insta && battery == null
+}
 
 /** What the pre-ride check says: the verdict first, then one line per camera. */
 object PreRide {
@@ -97,22 +100,22 @@ class Watch {
         for (c in cams) {
             val m = mem.getOrPut(c.id) { Mem() }
             if (c.ready) {
-                // the X3 can't say whether it went on filming while it was away
-                val unsure = !m.here && c.insta && m.wasRec && !c.recording && m.stopAt == 0L
+                // an X3 that doesn't report can't say whether it went on filming while it was away
+                val unsure = !m.here && c.mute && m.wasRec && !c.recording && m.stopAt == 0L
                 if (!m.here) { m.here = true; m.lateAt = if (filming && !c.recording && !m.wasRec) t else 0 }
                 if (m.lateAt > 0) {
                     if (!filming || c.recording || m.askedOn > 0 || m.stopAt > 0) m.lateAt = 0
                     else if (t - m.lateAt >= 8000) { m.lateAt = 0   // first let it tell us what it's doing
-                        say += if (c.insta) "${c.name} is connected. Check if it is recording" else "${c.name} is connected but not recording" }
+                        say += if (c.mute) "${c.name} is connected. Check if it is recording" else "${c.name} is connected but not recording" }
                 }
-                if (m.lostTold || unsure) say += if (c.insta && m.stopAt == 0L) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
+                if (m.lostTold || unsure) say += if (c.mute && m.stopAt == 0L) "${c.name} is connected again. Check that it is recording" else "${c.name} is connected again"
                 m.lost = 0; m.lostTold = false
                 if (unsure) m.wasRec = false
                 if (m.wasRec && !c.recording && m.stopAt == 0L && !(m.askedOff > 0 && t - m.askedOff < 15_000)) say += "${c.name} stopped recording"
                 if (m.stopAt > 0) {
                     if (m.readyAt == 0L) m.readyAt = t
                     if (!c.recording) {
-                        if (m.stopTold > 0) say += if (c.insta) "Stop sent to ${c.name}. Check its screen" else "${c.name} has stopped now"
+                        if (m.stopTold > 0) say += if (c.mute) "Stop sent to ${c.name}. Check its screen" else "${c.name} has stopped now"
                         m.stopAt = 0
                     } else if (t - m.readyAt >= 2000 && t - m.stopTry >= 8000) {   // first let it tell us what it's doing
                         if (m.stopTries < 3) { m.stopTries++; m.stopTry = t; again += c.id }

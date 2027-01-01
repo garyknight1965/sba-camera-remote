@@ -414,7 +414,7 @@ class MainActivity : Activity() {
     private fun camCard(c: GoPro, s: RideService) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; background = shape(card, line, 16); setPadding(dp(14), dp(12), dp(14), dp(14))
         put(text(20f, ink, true).apply { text = c.label }, 0)
-        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta) "Start sent" else "Recording") else if (c.recording) (if (s.stopOwed(c)) "Missed the stop, may still be recording · " else "Was recording · ") + c.state else c.state }, 2)
+        put(text(15f, if (c.recording) red else mute).apply { text = if (c.ready && c.recording) (if (c.insta && !c.x3Reports) "Start sent" else "Recording") else if (c.recording) (if (s.stopOwed(c)) "Missed the stop, may still be recording · " else "Was recording · ") + c.state else c.state }, 2)
         if (c.ready && c.insta && !c.x3Reports) put(text(15f, gold).apply { text = "Start and stop only. The X3 doesn't report back, so check its screen. Filmed ${s.usedMinutes(c)} min on this battery" }, 4)
         if (c.ready && c.x3Says.isNotEmpty()) put(text(16f, ink).apply { text = c.x3Says }, 4)
         if (c.ready && !c.insta) {

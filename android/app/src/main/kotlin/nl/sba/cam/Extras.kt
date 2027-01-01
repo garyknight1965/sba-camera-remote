@@ -26,7 +26,7 @@ class AutoStart {
  * No Android in here, so it can be tested. Times in ms.
  */
 class Together {
-    private class Mem { var here = 0L; var gone = 0L; var rec = false; var asked = 0L; var tried = false; var byRider = false; var byItself = false }
+    private class Mem { var here = 0L; var gone = 0L; var rec = false; var asked = 0L; var tried = false; var byRider = false; var byItself = false; var mute = false }
     private val mem = HashMap<String, Mem>()
     /** The cameras are filming together. */
     private var on = false
@@ -54,12 +54,13 @@ class Together {
                 m.here = t; m.tried = false
                 // an empty battery also looks like a stop. Away this long means it was switched off, so it may start again
                 if (m.gone > 0 && t - m.gone >= 20_000) m.byItself = false
+            } else if (m.mute && !c.mute) {   // it only now says what it's doing. That isn't the moment it started
             } else if (t - m.here >= SETTLE) {
                 if (c.recording && !m.rec) { m.byRider = false; m.byItself = false
                     if (c.id !in owed && t >= quiet && !(m.asked > 0 && t - m.asked < 15_000)) first = c }
                 if (!c.recording && m.rec) m.byItself = true
             }
-            m.rec = c.recording
+            m.rec = c.recording; m.mute = c.mute
         }
         val filming = cams.filter { it.ready && it.recording && it.id !in owed }
         val start = first?.takeIf { f -> !on || filming.none { it.id != f.id } }
@@ -68,8 +69,8 @@ class Together {
         if (!enabled || !on || filming.isEmpty()) return emptyList()
         return cams.filter { c -> val m = mem.getValue(c.id)
             c.ready && !c.recording && c.id !in owed && !m.byRider && !m.byItself &&
-                // the X3 can't say what it is doing, so when it connects later that is up to the rider
-                if (start != null) !(m.asked > 0 && t - m.asked < 8000) else !m.tried && !c.insta && t - m.here >= SETTLE
+                // an X3 that doesn't report can't say what it is doing, so when it connects later that is up to the rider
+                if (start != null) !(m.asked > 0 && t - m.asked < 8000) else !m.tried && !c.mute && t - m.here >= SETTLE
         }.map { c -> mem.getValue(c.id).let { it.asked = t; it.tried = true }; c.id }
     }
     private companion object { const val SETTLE = 3000L }   // first let a camera tell us what it's doing
@@ -86,9 +87,9 @@ class Confirm {
         fun ok(c: Cam) = c.ready && c.recording == on
         if (!l.all { ok(it) } && t - at < 8000) return null
         ids = emptySet()
-        val real = l.filter { !it.insta }; val good = real.filter { ok(it) }
-        // the X3 can't report back, so never claim that it records
-        val x3 = l.filter { it.insta && ok(it) }.takeIf { it.isNotEmpty() }?.let { "${if (on) "Start" else "Stop"} sent to ${PreRide.names(it.map { c -> c.name })}" }
+        val real = l.filter { !it.mute }; val good = real.filter { ok(it) }
+        // an X3 that doesn't report back: never claim that it records
+        val x3 = l.filter { it.mute && ok(it) }.takeIf { it.isNotEmpty() }?.let { "${if (on) "Start" else "Stop"} sent to ${PreRide.names(it.map { c -> c.name })}" }
         val said = when {
             good.isEmpty() -> null   // the warnings name the ones that failed
             good.size < real.size -> if (on) "Only ${PreRide.names(good.map { it.name })} recording" else null
@@ -102,7 +103,7 @@ class Confirm {
         /** The answer to a long press on the handlebar button. */
         fun status(cams: List<Cam>): String = if (cams.isEmpty()) "No cameras added" else cams.joinToString(". ") { c ->
             if (!c.ready) "${c.name} is not connected"
-            else if (c.insta) if (c.recording) "Start was sent to ${c.name}" else "${c.name} is connected" + (c.battery?.let { ", battery $it percent" } ?: "")
+            else if (c.mute) if (c.recording) "Start was sent to ${c.name}" else "${c.name} is connected"
             else "${c.name} is ${if (c.recording) "recording" else "not recording"}" + (c.battery?.takeIf { it > 0 }?.let { ", battery $it percent" } ?: "") }
     }
 }

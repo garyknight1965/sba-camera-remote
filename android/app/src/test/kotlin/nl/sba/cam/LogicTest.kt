@@ -242,7 +242,7 @@ class LogicTest {
         // it stops reporting: back to counting
         assertEquals("Check the X3 battery. It has filmed for 60 minutes", run(Watch(), 0, 100, limit = 45) { listOf(x(if (it < 20) 70 else null, rec = true, used = 3_600_000)) }.single().second)
         assertEquals(listOf("X3 battery is only 28 percent"), Watch().atStart(listOf(x(28))))
-        assertEquals("X3 is connected, battery 80 percent", Confirm.status(listOf(x(80))))
+        assertEquals("X3 is not recording, battery 80 percent", Confirm.status(listOf(x(80))))
     }
     private val x3on = Cam("x", "X3", true, true, true); private val hero = Cam("b", "Hero 4K", false, true, true, 70)
 
@@ -322,6 +322,27 @@ class LogicTest {
         assertEquals(listOf(65 to "X3 is connected again. Check that it is recording"), run(w, 65, 200) { listOf(g(), x(false)) })
         val short = Watch(); run(short, 0, 20) { listOf(g(), x(true)) }; run(short, 25, 25) { listOf(g(), x(true, false)) }
         assertEquals(listOf(30 to "X3 is connected again. Check that it is recording"), run(short, 30, 200) { listOf(g(), x(false)) })
+    }
+
+    private fun r(rec: Boolean, ready: Boolean = true) = Cam("x", "X3", true, ready, rec, if (ready) 80 else null)   // an X3 that reports
+    @Test fun x3ThatReports() {
+        val own = Together(); own.at(0, a(false), c4(false), r(false)); own.at(5, a(false), c4(false), r(false))
+        assertEquals(listOf("a", "b"), own.at(6, a(false), c4(false), r(true)))                            // its own button
+        assertEquals(none, own.at(8, a(true), c4(true), r(true))); assertEquals(none, own.at(60, a(true), c4(true), r(false)))   // stopped on the camera: stays off
+        own.at(65, a(true), c4(true), r(false, false)); assertEquals(none, own.at(120, a(true), c4(true), r(false)))
+        assertEquals(listOf("x"), own.at(125, a(true), c4(true), r(false)))                                // back with a new battery
+        val late = Together(); late.at(0, a(false), x(false)); late.at(5, a(false), x(false))
+        assertEquals(none, late.at(10, a(false), r(true))); assertEquals(none, late.at(20, a(false), r(true)))   // was filming already when it began to report
+
+        val c = Confirm(); c.expect(listOf("a", "x"), true, 1000); assertNull(c.check(2000, listOf(a(true), r(false))))
+        assertEquals("2 cameras recording", c.check(3000, listOf(a(true), r(true))))
+        c.expect(listOf("a", "x"), true, 1000); assertEquals("Only HERO13 recording", c.check(9000, listOf(a(true), r(false))))
+        c.expect(listOf("x"), false, 1000); assertEquals("X3 has stopped", c.check(2000, listOf(r(false))))
+
+        val w = Watch(); w.asked("x", true, 1000); assertEquals(listOf("X3 did not start recording"), run(w, 1, 30) { listOf(r(false)) }.map { it.second })
+        assertEquals(listOf("X3 stopped recording"), run(Watch(), 0, 60) { listOf(r(it < 20)) }.map { it.second })
+        val gone = Watch(); run(gone, 0, 10) { listOf(a(true), r(true)) }; run(gone, 15, 60) { listOf(a(true), r(true, false)) }
+        assertEquals(listOf("X3 is connected again"), run(gone, 65, 120) { listOf(a(true), r(true)) }.map { it.second })   // went on filming: no need to look
     }
 
     @Test fun readingTheX3() {

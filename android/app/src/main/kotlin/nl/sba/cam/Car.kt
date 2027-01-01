@@ -41,7 +41,7 @@ data class CarView(val record: String, val recording: Boolean, val good: String,
             }, recording, if (!logging) "After Record" else if (marks == 0) "Tap to mark" else "$marks marked",
             cams.take(CAMS).map { c ->
                 val b = c.battery?.takeIf { it > 0 && c.ready }?.let { " · $it%" } ?: ""
-                Tile(c.name, (if (!c.ready) "Not connected" else if (!c.recording) "Ready" else if (c.insta) "Start sent" else "Recording") + b, c.ready && c.recording) })
+                Tile(c.name, (if (!c.ready) "Not connected" else if (!c.recording) "Ready" else if (c.mute) "Start sent" else "Recording") + b, c.ready && c.recording) })
     }
 }
 

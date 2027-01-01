@@ -1,3 +1,13 @@
+## New in 0.19
+
+The app now goes by what the X3 says it's doing. For this, **Settings → Read the X3's battery and status** has to be on. With it off, the X3 works as before.
+
+- **Pressing record on the X3 itself starts the other cameras too**, usually within about two seconds. It also starts the GPS log.
+- **You hear whether the X3 really started or stopped**: "X3 is recording" instead of "Start sent to X3". If it doesn't start, or stops by itself, you get the same warning as for a GoPro.
+- **After a dropout or a new battery** the app asks the X3 whether it's filming, so you don't have to check its screen. If it isn't and the others are, the app starts it. An X3 that you stopped in the app stays off.
+
+Not yet tried on a real X3, so test it at home first.
+
 ## New in 0.18
 
 The app now uses the battery and card space the X3 reports. For this, **Settings → Read the X3's battery and status** has to be on.

@@ -227,12 +227,12 @@ class GoPro(
     }
 
     private fun close() {
-        listOf(opTimeout, discoverTimeout, keepAlive, noReply, djiSilent, djiNoAnswer, x3Poll).forEach { h.removeCallbacks(it) }
+        listOf(opTimeout, discoverTimeout, keepAlive, noReply, djiSilent, djiNoAnswer, x3Poll, x3Late).forEach { h.removeCallbacks(it) }
         ready = false; busy = false; discovering = false
         stopScan()
         reply = null; clockBusy = false; clock = ""; clockTries = 0; clockOff = false
         if (erasing) eraseDone("Lost connection to $label while erasing. Check its SD card on the camera")
-        x3GpsDone(); x3GpsCode = 0; x3Reader = Insta.Reader(); x3Waiting = 0; x3Missed = 0; x3Asked = 0; x3Lines = 0; x3Battery = null; x3Free = null; x3State = null; x3Says = ""
+        x3GpsDone(); x3GpsCode = 0; x3Reader = Insta.Reader(); x3Waiting = 0; x3Missed = 0; x3AskedAt = 0; x3OptionsAt = 0; x3Synced = false; x3Not = 0; x3WaitUntil = 0; x3Lines = 0; x3Battery = null; x3Free = null; x3State = null; x3Says = ""
         queue.clear(); asm.clear(); reader = Dji.Reader(); djiReady = false; mtu = 23; mtuAsked = false; x3Roomy = false
         try { gatt?.disconnect(); gatt?.close() } catch (_: SecurityException) {}
         gatt = null
@@ -343,7 +343,10 @@ class GoPro(
         ready = true; discovering = false; needsPairing = false; refusals = 0
         trace("$label: ready")
         say("Ready", "$label: connected")
-        if (insta) h.postDelayed(x3Poll, 2000)
+        if (insta) {
+            x3WaitUntil = if (x3Reading) SystemClock.elapsedRealtime() + 12_000 else 0
+            h.postDelayed(x3Poll, 1000); if (x3Reading) h.postDelayed(x3Late, 12_000)
+        }
         if (beeping) beep(false)   // the connection was lost before it was told to stop
     }
 
@@ -365,7 +368,7 @@ class GoPro(
     // ---- X3 test: ask what it's doing and write that in the camera log. Its battery and card are used for the warnings and the pre-ride check
     @Volatile var x3Says = ""; private set
     /** It gives its battery and what it's doing, so there's no need to look at its screen. */
-    val x3Reports get() = x3Reading && x3Battery != null && x3State != null && x3Missed < 4
+    val x3Reports get() = x3Reading && x3Synced && x3Battery != null && x3Missed < 4
     /** Battery in percent and free card space, null when it doesn't report. */
     val x3Level get() = if (x3Reports) x3Battery else null
     val x3FreeGb get() = if (x3Reports) x3Free?.let { it / 1_000_000_000 } else null
@@ -381,7 +384,26 @@ class GoPro(
     private var x3Seq = 1   // 1 is for start and stop
     private var x3Waiting = 0
     @Volatile private var x3Missed = 0
-    private var x3Asked = 0
+    private var x3AskedAt = 0L
+    private var x3OptionsAt = 0L
+    private var x3ToldAt = 0L   // when it last got a start or stop
+    @Volatile private var x3Synced = false
+    private var x3Not = 0
+    @Volatile private var x3WaitUntil = 0L
+    /** Just connected and it hasn't said yet what it's doing. Until then nobody should draw conclusions. */
+    val x3Wait get() = insta && ready && !x3Reports && SystemClock.elapsedRealtime() < x3WaitUntil
+    private val x3Late = Runnable { x3WaitUntil = 0; if (ready && !x3Reports) changed(this, "$label: doesn't say if it's filming") }
+    /** What it says is what counts, also when its own button was pressed. It has to say twice that it stopped. */
+    private fun x3Sync() {
+        val now = Insta.filming(x3State ?: return)
+        if (x3Battery == null || x3Missed >= 4) return
+        val first = !x3Synced; x3Synced = true
+        if (now == recording) { x3Not = 0; return }
+        if (!now && !first && ++x3Not < 2) return
+        x3Not = 0; recording = now
+        if (now) recSince = SystemClock.elapsedRealtime()
+        changed(this, "$label: recording ${if (now) "started" else "stopped"}")
+    }
     private var x3Lines = 0
     private var x3Options = 0
     @Volatile private var x3Battery: Int? = null
@@ -394,17 +416,22 @@ class GoPro(
     private val x3Poll = object : Runnable {
         override fun run() {
             if (!ready) return
-            h.postDelayed(this, 5000)
+            h.postDelayed(this, 1000)
             if (!x3Reading) { if (x3Says.isNotEmpty()) { x3Says = ""; changed(this@GoPro, null) }; return }
             x3Room()   // for when the switch went on after it connected
             if (x3Missed >= 4) return            // it doesn't answer: leave it alone until it connects again
+            val t = SystemClock.elapsedRealtime()
+            // often right after a start or stop, and when its own button could start the others
+            val gap = if (t - x3ToldAt < 10_000 || x3Not > 0 || !x3Synced) 900 else if (recording) 2900 else 1900
+            if (t - x3AskedAt < if (x3Waiting != 0) 5000 else gap) return
             if (x3Waiting != 0) {
                 x3Missed++
                 x3Log("no answer ($x3Missed)")
                 if (x3Missed == 1) { x3Log("sending the greeting"); write(INSTA_W, Insta.HELLO) }
                 if (x3Missed >= 4) { x3Waiting = 0; x3Says = "The X3 doesn't answer questions"; changed(this@GoPro, null); return }
             }
-            if (x3Asked++ % 12 == 0) x3Options = x3Ask(Insta.OPTIONS, Insta.BATTERY_AND_CARD)
+            if (x3OptionsAt == 0L || t - x3OptionsAt >= if (x3Battery == null) 5000 else 60_000) { x3OptionsAt = t; x3Options = x3Ask(Insta.OPTIONS, Insta.BATTERY_AND_CARD) }
+            x3AskedAt = t
             x3Waiting = x3Ask(Insta.STATUS)
         }
     }
@@ -454,6 +481,7 @@ class GoPro(
         }
         val text = "Battery ${x3Battery?.let { "$it%" } ?: "–"} · SD ${x3Free?.let { "%.0f GB".format(it / 1e9) } ?: "–"} · ${x3State?.let { if (Insta.filming(it)) "filming" else "not filming" } ?: "–"}"
         if (text != x3Says) { x3Says = text; changed(this, null) }
+        if (status) x3Sync()
     }
 
     // ---- DJI: we say hello, the camera answers and then asks us, and we agree. The first time, Gary taps Allow on the camera
@@ -569,8 +597,9 @@ class GoPro(
         if (insta) {
             write(INSTA_W, Insta.shutter(on))
             enqueue {   // only reached when the camera took the command
-                recording = on
-                if (on) recSince = SystemClock.elapsedRealtime()
+                x3ToldAt = SystemClock.elapsedRealtime()
+                // when it reports, it says itself whether that worked
+                if (!x3Reports) { recording = on; if (on) recSince = x3ToldAt }
                 changed(this, "$label: ${if (on) "start" else "stop"} command sent")
                 skip(); true
             }

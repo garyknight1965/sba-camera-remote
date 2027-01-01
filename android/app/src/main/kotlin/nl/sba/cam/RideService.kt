@@ -244,7 +244,7 @@ class RideService : Service(), LocationListener {
         cams.filter { it.device.address in again }.forEach { event("${it.label}: STOP sent again"); trace("${it.label}: STOP sent again"); it.shutter(false) }
     }
     fun seen() = cams.map { seen(it) }
-    private fun seen(c: GoPro) = Cam(c.device.address, c.label, c.insta, c.ready, c.recording, if (c.insta) c.x3Level?.toLong() else c.status[Status.BATTERY],
+    private fun seen(c: GoPro) = Cam(c.device.address, c.label, c.insta, c.ready && !c.x3Wait, c.recording, if (c.insta) c.x3Level?.toLong() else c.status[Status.BATTERY],
         c.status[Status.VIDEO_LEFT], c.status[Status.HOT] == 1L, if (c.insta) used(c) else 0, c.x3FreeGb)
     /** Good news: shown and said, without the buzz of a warning. */
     private fun tell(text: String) {
@@ -336,7 +336,7 @@ class RideService : Service(), LocationListener {
             if (c.recording && e.endsWith("started")) startLog()   // also when REC is pressed on the camera itself
             event(e)
             // a STOP it missed still has to be sent, so then it stays as it was
-            if (c.insta && c.ready && c.recording && e.endsWith(": connected") && c.device.address !in watch.owed) c.countAsStopped()
+            if (c.insta && c.ready && c.recording && !c.x3Reports && !c.x3Wait && (e.endsWith(": connected") || e.endsWith("if it's filming")) && c.device.address !in watch.owed) c.countAsStopped()
             note()
             if (me != null) { follow(); warn() }
         }
@@ -354,12 +354,12 @@ class RideService : Service(), LocationListener {
         go.forEach { shutter(it, true) }
     }
 
-    /** GoPros say whether they record. The X3 doesn't, so it only counts when no GoPro is connected. */
+    /** An X3 that doesn't say whether it records only counts when no other camera is connected. */
     fun isRecording(): Boolean {
         val live = cams.filter { it.ready }
         // every link is down: STOP still has to be possible, and is sent once a camera is back
         if (live.isEmpty()) return cams.any { it.recording && it.device.address !in watch.owed }
-        return (live.filter { !it.insta }.ifEmpty { live }).any { it.recording }
+        return (live.filter { !it.insta || it.x3Reports }.ifEmpty { live }).any { it.recording }
     }
 
     fun stopOwed(c: GoPro) = c.device.address in watch.owed
@@ -378,9 +378,10 @@ class RideService : Service(), LocationListener {
         event(why)
         if (rec) { auto.stopped(); together.stopped(SystemClock.elapsedRealtime()) }
         else together.started(live.map { it.device.address }, SystemClock.elapsedRealtime())
-        confirm.expect(live.filter { it.recording == rec || it.insta }.map { it.device.address }, on, SystemClock.elapsedRealtime())
-        // the X3 can't say whether it records (a new battery, say), so it always gets the command
-        live.forEach { if (it.recording == rec || it.insta) shutter(it, !rec) }
+        // the X3 can't always say whether it records (a new battery, say), so then it gets the command anyway. A STOP always
+        val go = live.filter { it.recording == rec || it.insta && (rec || !it.x3Reports) }
+        confirm.expect(go.map { it.device.address }, on, SystemClock.elapsedRealtime())
+        go.forEach { shutter(it, !rec) }
         val away = cams.filter { !it.ready && it.recording }
         if (rec) away.forEach { watch.asked(it.device.address, false, SystemClock.elapsedRealtime()); event("${it.label}: missed STOP, not connected") }
         else { away.forEach { watch.dropStop(it.device.address) }
