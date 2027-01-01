@@ -51,6 +51,11 @@ jobs:
       - if: github.ref_name == 'play-store'
         uses: actions/upload-artifact@v4
         with: { name: google-play-bundle, path: android/app/build/outputs/bundle/release/app-release.aab }
+      - if: github.ref_name == 'play-store'
+        run: gradle -p android assembleRelease --console=plain && cp android/app/build/outputs/apk/release/app-release.apk demo.apk
+      - if: github.ref_name == 'play-store'
+        uses: actions/upload-artifact@v4
+        with: { name: demo-apk, path: demo.apk }
       # A draft only shows to people with write access to this repo
       - if: github.ref_name == 'play-store'
         env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}" }
@@ -82,6 +87,28 @@ jobs:
       - if: github.ref_name == 'play-store'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: zip -qr shots.zip shots && gh release upload google-play-files shots.zip --clobber
+  demo-video:   # the video Google's foreground service form asks for
+    needs: build
+    if: github.ref_name == 'play-store'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: demo-apk }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: pip install pillow
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          script: bash tools/demo_video.sh
+      - if: always()
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: zip -qr demo.zip demo && gh release upload google-play-files demo.zip --clobber
   release:
     needs: screen-off-test
     if: github.ref == 'refs/heads/android-app'
