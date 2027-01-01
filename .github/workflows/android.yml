@@ -51,6 +51,13 @@ jobs:
       - if: github.ref_name == 'play-store'
         uses: actions/upload-artifact@v4
         with: { name: google-play-bundle, path: android/app/build/outputs/bundle/release/app-release.aab }
+      # A draft only shows to people with write access to this repo
+      - if: github.ref_name == 'play-store'
+        env: { GH_TOKEN: "${{ github.token }}", R: "${{ github.repository }}" }
+        run: |
+          cp android/app/build/outputs/bundle/release/app-release.aab SBA-Cam-GPS-play.aab
+          gh release view google-play-files -R "$R" >/dev/null 2>&1 || gh release create google-play-files -R "$R" --draft --title "Google Play files" --notes "The newest bundle for Google Play and its test screenshots. Keep this a draft."
+          gh release upload google-play-files SBA-Cam-GPS-play.aab -R "$R" --clobber
   screen-off-test:
     needs: build
     runs-on: ubuntu-latest
@@ -72,6 +79,9 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: shots, path: shots }
+      - if: github.ref_name == 'play-store'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: zip -qr shots.zip shots && gh release upload google-play-files shots.zip --clobber
   release:
     needs: screen-off-test
     if: github.ref == 'refs/heads/android-app'
