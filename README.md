@@ -8,7 +8,7 @@ There are two versions:
 
 | | Web app | Android app (test version) |
 |---|---|---|
-| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.18/SBA-Cam-GPS-0.18.apk) |
+| **Get it** | [Open it in Chrome](https://garyknight1965.github.io/sba-camera-remote/) | [Download the APK](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.19/SBA-Cam-GPS-0.19.apk) |
 | **Cameras** | GoPro, DJI Osmo Action, Insta360 X3 | GoPro, Insta360 X3, DJI Osmo Action (untested) |
 | **Phone screen** | Has to stay on | Can be off |
 | **Records the phone's GPS** | No | Yes, as a GPX file |
@@ -22,13 +22,13 @@ The [Android app](#android-app-sba-cam-gps) has its own section below. Everythin
 
 This app starts and stops the cameras with one button and records the ride's GPS track on the phone. It keeps working with the screen off.
 
-**This is a test version (0.18).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
+**This is a test version (0.19).** Start and stop have been used on a real ride with two GoPros and an Insta360 X3. Check that your cameras are recording before you rely on it.
 
 ### Install it
 
 You need Android 10 or newer.
 
-1. On your phone, download **[SBA-Cam-GPS-0.18.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.18/SBA-Cam-GPS-0.18.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
+1. On your phone, download **[SBA-Cam-GPS-0.19.apk](https://github.com/garyknight1965/sba-camera-remote/releases/download/android-v0.19/SBA-Cam-GPS-0.19.apk)**. Look on the [Releases page](https://github.com/garyknight1965/sba-camera-remote/releases) for newer versions.
 2. Tap the downloaded file. If Android blocks it, tap **Settings** and turn on **Allow from this source**. Play Protect may also warn you, because the app isn't from the Play Store.
 3. Open the app and allow **precise location**, **nearby devices** (Bluetooth) and **notifications**.
 4. Tap **Let it run with the screen off**, then choose **Battery → Unrestricted**.
@@ -72,7 +72,7 @@ The app has an Android Auto screen with **Record**, **Good bit** and up to four 
 
 The app says these out loud, and your music goes quieter for a moment. You can switch them off under **Settings → Spoken warnings**.
 
-- **It worked:** after **REC** and **STOP**, how many cameras really started or stopped. The X3 can't report back, so for that one you only hear that the command was sent.
+- **It worked:** after **REC** and **STOP**, how many cameras really started or stopped. For the X3 that needs **Read the X3's battery and status** under Settings. With that off, you only hear that the command was sent.
 - A camera stopped by itself, didn't start, or lost its connection.
 - **Battery:** at 20% and 10%, and at 30% or less when you press **REC**.
 - **Missing camera:** one of your cameras isn't connected when you press **REC**. Each is named once per ride.
@@ -85,6 +85,18 @@ The app says these out loud, and your music goes quieter for a moment. You can s
 ### Clocks that set themselves
 
 Switch on **Settings → Set GoPro clocks by itself when they connect**. When a GoPro connects and the phone has GPS, the app checks the camera's clock and sets it to GPS time if it's half a second or more off. It's off until you switch it on. It never starts setting a clock while a camera is filming, but waits until they have all stopped. The X3 and DJI cameras can't have their clocks set from the app. Not yet tried on a real camera.
+
+### New in 0.19
+
+With **Settings → Read the X3's battery and status** on, the app goes by what the X3 says it's doing:
+
+- **Pressing record on the X3 itself starts the other cameras too**, usually within about two seconds. It also starts the GPS log.
+- **You hear whether the X3 really started or stopped**, and get a warning if it doesn't start or stops by itself.
+- **After a dropout or a new battery** the app asks the X3 whether it's filming. If it isn't and the others are, the app starts it. An X3 that you stopped in the app stays off.
+
+With that setting off, the X3 works as before. These three haven't been tried on a real X3 yet.
+
+In both cases, the app now asks Android for GPS again when it hears nothing for 20 seconds.
 
 ### New in 0.16 to 0.18, still being tested
 
@@ -100,9 +112,9 @@ The X3 functions use commands that Insta360 hasn't published. In a short test at
 
 ### New in 0.14
 
-- **Start one camera and they all start.** Press record on a GoPro, or tap **Record** on any camera in the app, and the other connected cameras start too. The X3 follows, but its own button can't set the others off, because it doesn't tell the app what it's doing. It only starts cameras: when one stops, the others keep filming. You can switch it off in **Settings**.
+- **Start one camera and they all start.** Press record on a GoPro, or tap **Record** on any camera in the app, and the other connected cameras start too. The X3 follows too. Its own button only sets the others off when **Read the X3's battery and status** is on. It only starts cameras: when one stops, the others keep filming. You can switch it off in **Settings**.
 - **A GoPro that connects while the others are filming starts by itself**, for example after a battery change. One that you stopped in the app stays off.
-- **X3 after a battery change:** one tap on **Record** starts it again, and the app asks you to check its screen.
+- **X3 after a battery change:** one tap on **Record** starts it again, and the app asks you to check its screen. With **Read the X3's battery and status** on, the app does this by itself.
 - **An alert if Android shuts the app down during a ride**, spoken and as a notification. It took about five minutes in the emulator test. Opening the app saves the ride up to then.
 
 These have been tested in an emulator and with simulated cameras, not yet with real ones.
