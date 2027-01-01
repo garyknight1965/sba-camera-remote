@@ -22,7 +22,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { t -> System.getenv("ROBOLECTRIC_REPO")?.let { url ->   // another place to download from, when Maven Central is too busy
+            t.systemProperty("robolectric.dependency.repo.url", url); t.systemProperty("robolectric.dependency.repo.id", "mirror") } }
+    }
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {

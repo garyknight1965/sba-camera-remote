@@ -37,7 +37,20 @@ jobs:
           echo "SBA_KEYSTORE=$D/sba.p12" >> "$GITHUB_ENV"
           echo "SBA_KEYPASS=$(cat "$D/sba.pass")" >> "$GITHUB_ENV"
           keytool -list -keystore "$D/sba.p12" -storepass:file "$D/sba.pass" -alias sba | grep -i fingerprint
-      - run: gradle -p android testDebugUnitTest assembleDebug --console=plain
+      # the Android Auto tests download a copy of Android, and Maven Central is sometimes too busy
+      - uses: actions/cache@v4
+        with: { path: ~/.m2/repository, key: robolectric-4.14.1 }
+      - name: Build and test
+        shell: bash
+        run: |
+          set -o pipefail
+          for n in 1 2 3 4; do
+            [ $n -gt 1 ] && export ROBOLECTRIC_REPO=https://maven-central.storage-download.googleapis.com/maven2
+            gradle -p android testDebugUnitTest assembleDebug --console=plain 2>&1 | tee build.log && exit 0
+            grep -qE "MavenArtifactFetcher|Could not (GET|HEAD|download)|status code 429" build.log || exit 1
+            echo "A download failed, trying again ($n)"; sleep $((n * 30))
+          done
+          exit 1
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk app.apk
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: app.apk }
