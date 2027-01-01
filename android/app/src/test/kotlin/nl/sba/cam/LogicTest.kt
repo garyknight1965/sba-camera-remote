@@ -325,7 +325,7 @@ class LogicTest {
     }
 
     private fun r(rec: Boolean, ready: Boolean = true) = Cam("x", "X3", true, ready, rec, if (ready) 80 else null)   // an X3 that reports
-    @Test fun x3ThatReports() {
+    @Test fun x3SaysWhetherItFilms() {
         val own = Together(); own.at(0, a(false), c4(false), r(false)); own.at(5, a(false), c4(false), r(false))
         assertEquals(listOf("a", "b"), own.at(6, a(false), c4(false), r(true)))                            // its own button
         assertEquals(none, own.at(8, a(true), c4(true), r(true))); assertEquals(none, own.at(60, a(true), c4(true), r(false)))   // stopped on the camera: stays off
