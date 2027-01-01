@@ -12,6 +12,9 @@ import android.location.*
 import android.net.Uri
 import android.os.*
 import android.provider.MediaStore
+import androidx.car.app.connection.CarConnection
+import androidx.car.app.notification.CarNotificationManager
+import androidx.lifecycle.Observer
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -30,6 +33,7 @@ class RideService : Service(), LocationListener {
         private fun logFile(c: Context) = File(c.filesDir, "cameras.log")
         fun cameraLog(c: Context): String = try { logFile(c).readText() } catch (_: Exception) { "" }
         private const val CHANNEL = "ride"
+        private const val CAR = "car"
         @Volatile var me: RideService? = null
         @Volatile var lastFile: Uri? = null
         @Volatile var lastFileName = ""
@@ -171,6 +175,8 @@ class RideService : Service(), LocationListener {
         h = Handler(thread.looper)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Ride recording", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CAR, "Android Auto", NotificationManager.IMPORTANCE_LOW))
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         if (canBluetooth(this)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         try { startForeground(1, build("Getting ready"), type) }
@@ -184,6 +190,7 @@ class RideService : Service(), LocationListener {
         else registerReceiver(bondWatch, f, null, h)
         h.post { if (settings(this).getBoolean("speak", true)) speaker = Speaker(this); restore(); useButton() }
         h.post(tick)
+        watchCar()
     }
 
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
@@ -270,6 +277,7 @@ class RideService : Service(), LocationListener {
         message = SimpleDateFormat("HH:mm", Locale.US).format(Date()) + "  " + text
         trace("Warning: $text")
         if (settings(this).getBoolean("speak", true)) speaker?.say(text)
+        carWarning(text)
         speaker?.problem?.takeIf { it.isNotEmpty() }?.let { message += "\n$it" }
         getSystemService(Vibrator::class.java)?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 200, 100, 200), -1))
     }
@@ -557,7 +565,29 @@ class RideService : Service(), LocationListener {
             .build()
     }
 
+    // ---- Android Auto's notifications: the phone stays quiet, the importance is only for the car
+    private var car: CarConnection? = null
+    private val carWatch = Observer<Int> { type -> h.post { inAuto = type == CarConnection.CONNECTION_TYPE_PROJECTION; carNote() } }
+    private var inAuto = false
+    private var carShown: CarCard? = null
+    private fun watchCar() = try { car = CarConnection(this).also { it.type.observeForever(carWatch) } } catch (e: Exception) { trace("Android Auto can't be watched: ${e.message}") }
+
+    private fun carNote() {
+        val c = if (inAuto && settings(this).getBoolean("carNote", true)) CarCard.of(logging, isRecording(), marks, seen()) else null
+        if (c == carShown) return
+        carShown = c
+        try { CarNotificationManager.from(this).run { if (c == null) { cancel(2); cancel(3) } else notify(2, CarCard.notice(this@RideService, CAR, c.title, c.text, false, c)) } }
+        catch (e: Exception) { trace("Android Auto notification failed: ${e.message}") }
+    }
+    /** A problem comes up over the map for a moment. */
+    private fun carWarning(text: String) {
+        if (carShown == null) return
+        try { CarNotificationManager.from(this).notify(3, CarCard.notice(this, CAR, "SBA Cam", text, true, null)) }
+        catch (e: Exception) { trace("Android Auto warning failed: ${e.message}") }
+    }
+
     private fun note() {
+        carNote()
         val on = cams.count { it.ready }; val rec = cams.count { it.recording }
         val gps = fix?.takeIf { age(it) < 10_000 }?.let { "GPS OK" } ?: "waiting for GPS"
         val s = "$gps · $on of ${cams.size} cameras connected" + (if (rec > 0) " · $rec recording" else "") + "|$logging"
@@ -568,12 +598,13 @@ class RideService : Service(), LocationListener {
 
     override fun onDestroy() {
         me = null
+        car?.type?.removeObserver(carWatch)
         try { getSystemService(LocationManager::class.java).removeUpdates(this) } catch (_: Exception) {}
         try { unregisterReceiver(bondWatch) } catch (_: Exception) {}
         h.removeCallbacks(tick)
         h.post { deaf(); stopWaking(); speaker?.close(); cams.forEach { it.disconnect() }; try { out?.close() } catch (_: Exception) {}; thread.quitSafely() }
         wake?.let { if (it.isHeld) it.release() }
-        getSystemService(NotificationManager::class.java).cancel(1)
+        getSystemService(NotificationManager::class.java).run { cancel(1); cancel(2); cancel(3) }
         super.onDestroy()
     }
 }

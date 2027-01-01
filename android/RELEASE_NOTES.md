@@ -1,3 +1,9 @@
+## New in 0.20
+
+- **Android Auto while you navigate.** SBA Cam now puts a card in Android Auto's notifications with **REC** or **STOP**, and **GOOD BIT** during a ride, so Maps can stay open. A camera warning also comes up over the map. Open SBA Cam first. You can switch this off under **Settings → New, still being tested**. It hasn't been tried on a real screen yet.
+- **Shorter texts on the Android Auto screen**, so they fit, for example "2/2 ready".
+- **Read the X3's battery and status is now on by default.** If you switched it off yourself, it stays off.
+
 ## New in 0.19
 
 The app now goes by what the X3 says it's doing. For this, **Settings → Read the X3's battery and status** has to be on. With it off, the X3 works as before.

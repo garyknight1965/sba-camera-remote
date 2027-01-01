@@ -67,12 +67,12 @@ scrollto() { # scrolls down in small steps until a button is well on the screen
 scrollto "Start by itself"
 taptext "Start by itself"; adb exec-out screencap -p > shots/10-autostart.png; taptext "Start by itself\""; adb exec-out screencap -p > shots/10b-autostart-on.png; taptext "Done"
 scrollto "Handlebar button"; taptext "Handlebar button"; adb exec-out screencap -p > shots/11-button.png; taptext "Close"
-for T in "Switch the GoPros off" "Beep button" "Wake button" "Read the X3" "GPS to the X3"; do
+for T in "Switch the GoPros off" "Beep button" "Wake button" "GPS to the X3"; do
   scrollto "$T"
   taptext "$T"
 done
 adb exec-out screencap -p > shots/14-new.png
-for K in switchOff beep wake x3read x3gps; do adb shell run-as $P cat shared_prefs/settings.xml | grep -q "name=\"$K\" value=\"true\"" || { echo "$K was not switched on"; exit 1; }; done
+for K in switchOff beep wake x3gps; do adb shell run-as $P cat shared_prefs/settings.xml | grep -q "name=\"$K\" value=\"true\"" || { echo "$K was not switched on"; exit 1; }; done
 adb shell input swipe 500 500 500 2200 200; sleep 1
 for n in 1 2 3 4; do adb shell input swipe 500 500 500 2100 200; sleep 1; done
 taptext "Share an older ride"; adb exec-out screencap -p > shots/6-rides.png

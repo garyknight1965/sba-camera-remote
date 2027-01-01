@@ -372,7 +372,7 @@ class GoPro(
     /** Battery in percent and free card space, null when it doesn't report. */
     val x3Level get() = if (x3Reports) x3Battery else null
     val x3FreeGb get() = if (x3Reports) x3Free?.let { it / 1_000_000_000 } else null
-    private val x3Reading get() = RideService.settings(ctx).getBoolean("x3read", false)
+    private val x3Reading get() = RideService.settings(ctx).getBoolean("x3read", true)
     private var x3Reader = Insta.Reader()
     private var x3Roomy = false
     /** Bigger packets, once per connection. Without them the X3 cuts every answer off after 20 bytes. */

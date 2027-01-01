@@ -398,8 +398,11 @@ class LogicTest {
     @Test fun carTexts() {
         assertEquals("Tap to connect", CarView.of(false, false, false, 0, emptyList()).record)
         val v = CarView.of(true, true, true, 2, listOf(g(), x3on, Cam("b", "Hero 4K", false, false, false, 60)))
-        assertEquals("ON · tap to stop", v.record); assertEquals("2 marked", v.good)
-        assertEquals(listOf("Recording · 80%", "Start sent", "Not connected"), v.cams.map { it.text })
-        assertEquals("OFF · 1 of 1 ready", CarView.of(true, false, false, 0, listOf(g(rec = false))).record)
+        assertEquals("Tap to stop", v.record); assertEquals("2 marked", v.good)
+        assertEquals(listOf("REC · 80%", "Sent", "Not connected"), v.cams.map { it.text })
+        assertEquals("1/1 ready", CarView.of(true, false, false, 0, listOf(g(rec = false))).record)
+        assertEquals(CarCard("1 of 1 cameras ready", "Cameras are off", "REC", false), CarCard.of(false, false, 0, listOf(g(rec = false))))
+        assertEquals(CarCard("1 of 1 recording", "Good bits: 2", "STOP", true), CarCard.of(true, true, 2, listOf(g())))
+        assertEquals("GPS only", CarCard.of(true, false, 0, emptyList()).title)
     }
 }
